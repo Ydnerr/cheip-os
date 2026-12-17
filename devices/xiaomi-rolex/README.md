@@ -6,8 +6,9 @@ Snapdragon 425 (MSM8917), 2 GB RAM, Adreno 308, 720×1280 panel. 64-bit
 [lk2nd](https://github.com/msm8916-mainline/lk2nd) from the boot
 partition. Cheip OS lives on `userdata`.
 
-Status: `port`. It boots to the Cheip OS shell and touch works. Wi-Fi is
-the big missing piece (see below): help is very welcome.
+Status: `port`. It boots to the Cheip OS shell; touch and Bluetooth work.
+Wi-Fi works on a kernel with two wcn36xx settings changed, which the
+kernel package does not have yet (see below).
 
 ## Install
 
@@ -54,24 +55,38 @@ Back to MIUI: flash a stock MIUI fastboot ROM with Mi Flash.
 
 ## Status
 
-Works: display, touch (FT5306-class panel), USB network.
+Works: display, touch (FT5306-class panel), USB network, Bluetooth
+(pairing, audio, sending and receiving files over OBEX Object Push).
 
 Missing:
 
-- **Wi-Fi** (wcn36xx, WCN3620, firmware `CNSS-PR-4-0-412-128484-1`).
-  The phone associates and gets an address, but most incoming unicast
-  packets are lost: 60–100% ping loss to the access point, DNS fails
-  often, TCP connections stall. Broadcast traffic still comes in.
-  Ruled out: two different access points and an open network, power save
-  (off in NetworkManager and `iw`), MAC randomization, background scans,
-  Bluetooth (soft-blocked), the chip in the DTB (`qcom,wcn3620`, same as
-  the Redmi 5A), the NV file (rolex and Motorola ones), the kernel
-  (7.1.3 and 6.17.8 behave the same) and the wcnss firmware (the one on
-  the modem partition is identical to `firmware-xiaomi-rolex`). Wi-Fi
-  works on stock Android on the same phone, and the same Cheip OS
-  userspace has working Wi-Fi on a Lumia, so this looks like a wcn36xx /
-  device tree problem specific to this phone. `dmesg` repeats
+- **Wi-Fi with the stock kernel** (wcn36xx, WCN3620, firmware
+  `CNSS-PR-4-0-412-128484-1`). The phone associates and gets an address,
+  but most incoming unicast packets are lost: 60–100% ping loss, DNS
+  fails often, TCP connections stall. `dmesg` repeats
   `wcn36xx: ERROR SMD_EVENT (312) not supported` while connected.
+
+  **Fix found:** the same two settings that fix the WCN3610 (the
+  "wifi: wcn36xx: Add support for WCN3610" series on linux-wireless),
+  in `wcn36xx_cfg_vals` (`drivers/net/wireless/ath/wcn36xx/smd.c`):
+
+  ```
+  WCN36XX_CFG_VAL(ENABLE_DYNAMIC_RA_START_RATE, 0),   /* was 133 */
+  WCN36XX_CFG_VAL(BTC_EXECUTION_MODE, 2),             /* PTA only */
+  ```
+
+  On kernel 7.1.3 rebuilt with them: 0% loss (30/30 to 1.1.1.1 and
+  8.8.8.8, 40/40 with Bluetooth off), the rolex NV file not needed. While
+  Bluetooth is busy a few percent are lost (the radios share the antenna).
+  `linux-postmarketos-qcom-msm89x7` does not have the change yet:
+  reported in [nura/pmaports#5127](https://gitlab.nura.eco/nura/pmaports/-/work_items/5127).
+  Cheip OS images use the packaged kernel, so Wi-Fi stays on this list
+  until the kernel package has it.
+
+  Ruled out before the fix: access points (two, and an open network),
+  power save, MAC randomization, background scans, the chip in the DTB
+  (`qcom,wcn3620`), the NV file, the kernel version (7.1.3 and 6.17.8) and
+  the wcnss firmware (identical to `firmware-xiaomi-rolex`).
 - **Charging and battery**: the rolex charger is an external SMB358
   (I2C 0x57 on `i2c@7af5000`, IRQ GPIO 61) with a CW2015 fuel gauge
   (0x62), not the PMIC charger. Device tree nodes for both work in the
@@ -79,8 +94,8 @@ Missing:
   separate pull request.
 - **Suspend**: after a long screen-off with suspend, touch does not
   answer until a restart. Without suspend it is fine.
-- Not tested yet: audio, modem, camera, sensors, GPU acceleration in
-  detail.
+- Not tested yet: speaker and microphone, modem, camera, sensors, GPU
+  acceleration in detail.
 
 ## Notes for the image build
 

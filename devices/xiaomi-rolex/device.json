@@ -8,7 +8,8 @@
   "works": [
     "display",
     "touch",
-    "usb"
+    "usb",
+    "bluetooth"
   ],
   "missing": [
     "wifi",
@@ -17,5 +18,5 @@
     "suspend"
   ],
   "install": "fastboot",
-  "notes": "Snapdragon 425 (MSM8917), 2 GB RAM, Adreno 308, 720x1280 panel on the msm DRM driver. Generic postmarketOS port qcom-msm89x7 (linux-postmarketos-qcom-msm89x7, tested on 7.1.3 and 6.17.8), booted by lk2nd, Cheip OS on userdata. Touch: the rolex DTB enables both FocalTech (0x38) and Goodix (0x5d) on i2c@78b7000 and both want GPIO 64; the device package fixes the DTB (FocalTech on as edt,edt-ft5306, Goodix off, gpio64 out of the touch pinctrl state). Wi-Fi (wcn36xx, WCN3620): associates and gets an address, but most incoming unicast packets are lost (60 to 100 percent ping loss, TCP stalls); same on kernels 7.1.3 and 6.17.8, on two access points and an open network; not power save, MAC randomization, scanning, Bluetooth, the NV file or the wcnss firmware (identical to firmware-xiaomi-rolex). Wi-Fi works on stock Android on the same phone. Charging needs the SMB358 charger and CW2015 fuel gauge in the device tree: working in the porter's builds, coming in a separate pull request. Touch stops answering after a long screen-off with suspend; not using suspend avoids it."
+  "notes": "Snapdragon 425 (MSM8917), 2 GB RAM, Adreno 308, 720x1280 panel on the msm DRM driver. Generic postmarketOS port qcom-msm89x7 (linux-postmarketos-qcom-msm89x7, tested on 7.1.3 and 6.17.8), booted by lk2nd, Cheip OS on userdata. Touch: the rolex DTB enables both FocalTech (0x38) and Goodix (0x5d) on i2c@78b7000 and both want GPIO 64; the device package fixes the DTB (FocalTech on as edt,edt-ft5306, Goodix off, gpio64 out of the touch pinctrl state). Wi-Fi (wcn36xx, WCN3620): with the stock kernel most incoming packets are lost (60 to 100 percent ping loss). Two wcn36xx settings fix it completely (BTC_EXECUTION_MODE 2 and ENABLE_DYNAMIC_RA_START_RATE 0, as for the WCN3610): 0 percent loss on a kernel rebuilt with them. The kernel package does not have them yet; reported to pmaports (nura/pmaports#5127). Bluetooth: pairing, audio and file transfer (OBEX Object Push, both ways) work. Charging needs the SMB358 charger and CW2015 fuel gauge in the device tree: working in the porter's builds, coming in a separate pull request. Touch stops answering after a long screen-off with suspend; not using suspend avoids it."
 }
