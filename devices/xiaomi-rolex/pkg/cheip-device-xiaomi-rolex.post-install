@@ -1,0 +1,5 @@
+#!/bin/sh
+# The rolex DTB enables two touch controllers that fight over GPIO 64.
+# Fix the installed DTB now; the trigger does it again after kernel updates.
+/usr/libexec/cheip/rolex-touch-dtb || true
+exit 0
