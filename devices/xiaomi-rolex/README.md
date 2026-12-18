@@ -68,7 +68,10 @@ plays ("no backend DAIs enabled for MultiMedia1"), and headphones get only
 the right channel. The speaker is an AW8738 amplifier fed from HPHR (RX2).
 Cheip's volume slider is tuned for the Lumia (speaker on RX3), so here it
 moves RX1/RX2 only up to -4 dB and the speaker stays quieter than it can
-be (+20 dB on RX2 is still clean); full volume needs a shell change.
+be. Tested on the phone: 0 dB on RX2 is loud and clean, +10 dB already
+distorts; headphones are comfortable up to +15 dB. A shell change with
+these limits (0 dB speaker, +15 dB headphones, chosen by the jack) works
+in the porter's builds and comes in its own pull request.
 
 Missing:
 
@@ -101,13 +104,30 @@ Missing:
   the wcnss firmware (identical to `firmware-xiaomi-rolex`).
 - **Charging and battery**: the rolex charger is an external SMB358
   (I2C 0x57 on `i2c@7af5000`, IRQ GPIO 61) with a CW2015 fuel gauge
-  (0x62), not the PMIC charger. Device tree nodes for both work in the
-  porter's builds (`smb347-charger` and `cw2015_battery`) and come in a
-  separate pull request.
+  (0x62), not the PMIC charger. Charging works in the porter's builds
+  (status Charging, percentage and voltage rising, plug and unplug seen
+  within 10 s), and needs three things:
+  - device tree nodes for both chips (`smb347-charger`, `cw2015_battery`);
+  - `summit,mains-current-limit-microamp` on the charger: the SMB358 has
+    one input and takes its input current limit from the upper nibble of
+    register 01h, which the driver only writes from that property. With
+    only the USB limit set it stays at 500 mA (register 01h = 0x14,
+    3Fh = 0x11) and charging is slow (about 1% every 6 minutes);
+  - a kernel change: the gauge is not linked to the charger
+    (`power-supplies` cannot be used, the charger registers two supplies
+    from one node), so `power_supply_am_i_supplied()` returns -19, the
+    gauge always reports Discharging and drops small rises. A fallback in
+    `cw2015_battery.c` that reads ONLINE from `smb347-usb` /
+    `smb347-mains` fixes it.
+
+  The device tree part can live in the device package; the kernel change
+  has to go to the kernel package first. Both come in a separate pull
+  request.
 - **Suspend**: after a long screen-off with suspend, touch does not
   answer until a restart. Without suspend it is fine.
-- Not tested yet: microphone, modem, camera, sensors, GPU
-  acceleration in detail.
+- **GPU**: the msm driver asks for `qcom/a300_pm4.fw`, which the image
+  does not have, so the shell falls back to CPU rendering.
+- Not tested yet: microphone, modem, camera, sensors.
 
 ## Notes for the image build
 
