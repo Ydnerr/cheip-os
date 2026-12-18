@@ -131,8 +131,13 @@ Missing:
   request.
 - **Suspend**: after a long screen-off with suspend, touch does not
   answer until a restart. Without suspend it is fine.
-- **GPU**: the msm driver asks for `qcom/a300_pm4.fw`, which the image
-  does not have, so the shell falls back to CPU rendering.
+- **GPU** (Adreno 308): works once `qcom/a300_pm4.fw` and
+  `qcom/a300_pfp.fw` from linux-firmware are installed. Tested: both load
+  when the shell opens the GPU, the shell runs on `linuxkms-femtovg` with
+  no GPU failures, the GPU clock goes up to 598 MHz. The image does not
+  have them, so without them the shell falls back to CPU rendering.
+  `linux-firmware-qcom` is 210 MB, so the device package does not pull it
+  in yet; the porter's builds copy only these two files.
 - Not tested yet: microphone, modem, camera, the other sensors.
 
 ## Notes for the image build
