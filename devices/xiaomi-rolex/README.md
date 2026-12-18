@@ -50,7 +50,8 @@ Back to MIUI: flash a stock MIUI fastboot ROM with Mi Flash.
     `/usr/share/dtbs`). Running it twice changes nothing; a DTB that does
     not recompile is never replaced.
   - `rolex-charger-dtb`: adds the SMB358 charger (`charger@57`) and the
-    CW2015 fuel gauge (`battery@62`) on `i2c@7af5000`, a battery node
+    CW2015 fuel gauge (`battery@62`, with the Sunwoda battery profile of
+    the Xiaomi kernel) on `i2c@7af5000`, a battery node
     (4.35 V, 1.3 A, 3030 mAh), the pinctrl states (GPIO 61, and GPIO 18/19
     when the bus has none) and keeps l17 and l5 on (they feed the gauge).
     Input limit 1.5 A in both nibbles of register 01h (see Status). Runs
@@ -143,6 +144,13 @@ Missing:
   uses 4.35 V so a replacement battery that is not 4.4 V rated is not
   overcharged). Until the kernel package has the `cw2015_battery.c`
   change, the shell still shows Discharging and the level rises late.
+
+  Battery profile: the Xiaomi kernel has two CW2015 profiles, "xinwangda"
+  (Sunwoda pack) and "feimaotui" (Scud pack), and picks one by the
+  battery's ID. The package uses Sunwoda for every phone. It only shapes
+  the percentage, not charging (the SMB358 limits stay the same), but on a
+  Scud or an aftermarket battery the level may be off. Tested only on an
+  aftermarket battery so far.
 - **Touch panel variants**: the rolex device tree has two touch
   controllers, FocalTech (0x38) and Goodix (0x5d), so some Redmi 4A units
   probably ship with a Goodix panel. `rolex-touch-dtb` keeps FocalTech and
