@@ -52,11 +52,23 @@ Back to MIUI: flash a stock MIUI fastboot ROM with Mi Flash.
   - `shell.env`: the panel is on the msm DRM driver, so the plain
     `linuxkms-*` backends (GPU, then CPU after two GPU failures), scale
     factor 2 (360 points wide).
+  - `rolex-audio.start` (`/etc/local.d`): enables the UCM profile at boot
+    and follows the headphone jack (see Status).
 
 ## Status
 
 Works: display, touch (FT5306-class panel), USB network, Bluetooth
-(pairing, audio, sending and receiving files over OBEX Object Push).
+(pairing, audio, sending and receiving files over OBEX Object Push),
+speaker and headphones.
+
+Audio: the device package enables the UCM profile at boot
+(`/etc/local.d/rolex-audio.start`: HiFi with Speaker and Headphones) and
+switches between speaker and headphones with the jack. Without it nothing
+plays ("no backend DAIs enabled for MultiMedia1"), and headphones get only
+the right channel. The speaker is an AW8738 amplifier fed from HPHR (RX2).
+Cheip's volume slider is tuned for the Lumia (speaker on RX3), so here it
+moves RX1/RX2 only up to -4 dB and the speaker stays quieter than it can
+be (+20 dB on RX2 is still clean); full volume needs a shell change.
 
 Missing:
 
@@ -94,7 +106,7 @@ Missing:
   separate pull request.
 - **Suspend**: after a long screen-off with suspend, touch does not
   answer until a restart. Without suspend it is fine.
-- Not tested yet: speaker and microphone, modem, camera, sensors, GPU
+- Not tested yet: microphone, modem, camera, sensors, GPU
   acceleration in detail.
 
 ## Notes for the image build

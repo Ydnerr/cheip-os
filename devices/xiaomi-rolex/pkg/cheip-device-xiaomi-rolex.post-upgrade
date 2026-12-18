@@ -2,4 +2,6 @@
 # The rolex DTB enables two touch controllers that fight over GPIO 64.
 # Fix the installed DTB now; the trigger does it again after kernel updates.
 /usr/libexec/cheip/rolex-touch-dtb || true
+# Audio routing runs from /etc/local.d (rolex-audio.start)
+rc-update add local default >/dev/null 2>&1
 exit 0
