@@ -2,9 +2,13 @@
 # The rolex DTB enables two touch controllers that fight over GPIO 64.
 # Fix the installed DTB now; the trigger does it again after kernel updates.
 /usr/libexec/cheip/rolex-touch-dtb || true
+# Charger (SMB358) and fuel gauge (CW2015): not in the generic device tree
+/usr/libexec/cheip/rolex-charger-dtb || true
 # Audio routing runs from /etc/local.d (rolex-audio.start)
 rc-update add local default >/dev/null 2>&1
 # Auto-rotate: the accelerometer sits behind the DSP (qcom-smgr-accel, IIO
 # buffer only), the shell reads it through iio-sensor-proxy
 rc-update add iio-sensor-proxy default >/dev/null 2>&1
+# Charger drivers: loaded 30 seconds after boot (rolex-charger-load)
+rc-update add rolex-charger default >/dev/null 2>&1
 exit 0

@@ -14,7 +14,7 @@
           "The bootloader unlocked (Mi Unlock)",
           "A USB data cable and fastboot on the computer",
           "lk2nd.img for msm8952 (it covers MSM8917) from the lk2nd releases",
-          "Battery charged to at least 50%: charging does not work in Cheip OS yet",
+          "Battery charged to at least 50%: Cheip OS charges it, but shows Discharging and a late level until a kernel change lands",
           "A backup: everything on the phone is erased"
         ]
       },

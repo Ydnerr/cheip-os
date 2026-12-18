@@ -49,6 +49,17 @@ Back to MIUI: flash a stock MIUI fastboot ROM with Mi Flash.
     install and from a trigger after every kernel update (`/boot`,
     `/usr/share/dtbs`). Running it twice changes nothing; a DTB that does
     not recompile is never replaced.
+  - `rolex-charger-dtb`: adds the SMB358 charger (`charger@57`) and the
+    CW2015 fuel gauge (`battery@62`) on `i2c@7af5000`, a battery node
+    (4.35 V, 1.3 A, 3030 mAh), the pinctrl states (GPIO 61, and GPIO 18/19
+    when the bus has none) and keeps l17 and l5 on (they feed the gauge).
+    Input limit 1.5 A in both nibbles of register 01h (see Status). Runs
+    with `rolex-touch-dtb`, same rules.
+  - `rolex-charger-load` with `/etc/init.d/rolex-charger` and a modprobe
+    blacklist: the charger drivers load 30 seconds after boot, not with
+    udev at boot (that once ended in a boot loop). If the phone restarts
+    while loading, the next boots skip them
+    (`/var/lib/cheip/rolex-charger-try`).
   - `shell.env`: the panel is on the msm DRM driver, so the plain
     `linuxkms-*` backends (GPU, then CPU after two GPU failures), scale
     factor 2 (360 points wide).
@@ -126,9 +137,12 @@ Missing:
     `cw2015_battery.c` that reads ONLINE from `smb347-usb` /
     `smb347-mains` fixes it.
 
-  The device tree part can live in the device package; the kernel change
-  has to go to the kernel package first. Both come in a separate pull
-  request.
+  The device package does the first two (`rolex-charger-dtb`), so the
+  battery charges, at about 1% every 1.6 minutes with a 1.5 A charger
+  (register 01h = 0x44, 3Fh = 0x14; tested with a 4.4 V float, the package
+  uses 4.35 V so a replacement battery that is not 4.4 V rated is not
+  overcharged). Until the kernel package has the `cw2015_battery.c`
+  change, the shell still shows Discharging and the level rises late.
 - **Touch panel variants**: the rolex device tree has two touch
   controllers, FocalTech (0x38) and Goodix (0x5d), so some Redmi 4A units
   probably ship with a Goodix panel. `rolex-touch-dtb` keeps FocalTech and
