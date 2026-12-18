@@ -9,7 +9,9 @@ so whichever probes second fails with "pin GPIO_64 already requested".
 This script edits the compiled DTB in place:
   - touchscreen@38: status okay, compatible edt,edt-ft5306,
     vcc-supply = L10, iovcc-supply = L5
-  - gpio64 is removed from the touch pinctrl state (reset-gpios owns it)
+  - the touch pinctrl state is left as it is: without gpio64 in it the
+    reset pin is not set up and the boot stopped while the touchscreen
+    probed (tested on the phone: with gpio64 kept, no "already requested")
   - touchscreen@5d (Goodix): disabled
 
 It is safe to run again: an already edited DTB is left alone. A DTB that
@@ -43,49 +45,6 @@ def block_end(s, i):
             depth -= 1
         i += 1
     return i - 1
-
-
-def fix_reset_pin(src, node_body):
-    # The reset pin (gpio64) is taken by the driver through reset-gpios. If the touch node's pinctrl-0
-    # also muxes gpio64, the strict TLMM refuses it: "pin GPIO_64 already requested".
-    # So gpio64 is dropped from the touch pinctrl state (gpio65, the interrupt, stays).
-    m_pc = re.search(r"pinctrl-0\s*=\s*<([^>]*)>\s*;", node_body)
-    if not m_pc:
-        return src, node_body
-    m_t = re.search(r"pinctrl@1000000\s*\{", src)
-    if not m_t:
-        return src, node_body
-    for ph in m_pc.group(1).split():
-        ts = m_t.end()
-        te = block_end(src, ts)
-        tb = src[ts:te]
-        best = None
-        for mp in re.finditer(r"phandle\s*=\s*<%s>\s*;" % re.escape(ph), tb):
-            for mo in re.finditer(r"\{", tb):
-                if mo.end() > mp.start():
-                    break
-                oe = block_end(tb, mo.end())
-                if oe > mp.start() and (best is None or mo.end() > best[0]):
-                    best = (mo.end(), oe)
-        if not best:
-            log("pinctrl state %s not found" % ph)
-            continue
-        blk = tb[best[0]:best[1]]
-
-        def repl(m):
-            pins = re.findall(r'"([^"]*)"', m.group(1))
-            if "gpio64" not in pins:
-                return m.group(0)
-            keep = [p for p in pins if p != "gpio64"]
-            log("pinctrl %s: gpio64 dropped (left: %s)" % (ph, keep))
-            if not keep:
-                return 'pins = "gpio65";'
-            return "pins = " + ", ".join('"%s"' % p for p in keep) + ";"
-
-        nblk = re.sub(r"\bpins\s*=\s*([^;]*);", repl, blk)
-        if nblk != blk:
-            src = src[:ts + best[0]] + nblk + src[ts + best[1]:]
-    return src, node_body
 
 
 def phandle_of(pattern, s):
@@ -151,7 +110,6 @@ def patch(src, compat=COMPAT):
         nb = re.sub(r'status\s*=\s*"disabled"\s*;', 'status = "okay";', nb)
         nb = re.sub(r'compatible\s*=\s*"[^"]*"\s*;', 'compatible = "%s";' % compat, nb, count=1)
         src = src[:s2] + nb + src[e2:]
-        src, _ = fix_reset_pin(src, nb)
     else:
         if not tlmm:
             log("tlmm (pinctrl@1000000) not found")
