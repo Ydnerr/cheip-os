@@ -59,7 +59,13 @@ Back to MIUI: flash a stock MIUI fastboot ROM with Mi Flash.
 
 Works: display, touch (FT5306-class panel), USB network, Bluetooth
 (pairing, audio, sending and receiving files over OBEX Object Push),
-speaker and headphones.
+speaker and headphones, auto-rotate.
+
+Auto-rotate: the accelerometer is `qcom-smgr-accel` behind the DSP (with
+`qcom-smgr-prox`, `-gyro` and `-mag`). It only has an IIO buffer, no
+`in_accel_*_raw`, so the shell reads it through `iio-sensor-proxy`, which
+the device package pulls in and enables at boot. Upright, left and right
+come out right without a mount matrix.
 
 Audio: the device package enables the UCM profile at boot
 (`/etc/local.d/rolex-audio.start`: HiFi with Speaker and Headphones) and
@@ -127,7 +133,7 @@ Missing:
   answer until a restart. Without suspend it is fine.
 - **GPU**: the msm driver asks for `qcom/a300_pm4.fw`, which the image
   does not have, so the shell falls back to CPU rendering.
-- Not tested yet: microphone, modem, camera, sensors.
+- Not tested yet: microphone, modem, camera, the other sensors.
 
 ## Notes for the image build
 

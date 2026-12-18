@@ -1,12 +1,12 @@
 # Maintainer: Ydnerr <Ydnerr@users.noreply.github.com>
 pkgname=cheip-device-xiaomi-rolex
 pkgver=0.1.0
-pkgrel=1
-pkgdesc="Cheip OS on the Redmi 4A (rolex): touchscreen device tree fix, screen backend, audio routing"
+pkgrel=2
+pkgdesc="Cheip OS on the Redmi 4A (rolex): touchscreen device tree fix, screen backend, audio routing, auto-rotate"
 url="https://github.com/cheipstudio-cmyk/cheip-os"
 arch="noarch"
 license="GPL-3.0-or-later"
-depends="cheip-shell postmarketos-ui-cheip dtc python3 alsa-utils alsa-ucm-conf"
+depends="cheip-shell postmarketos-ui-cheip dtc python3 alsa-utils alsa-ucm-conf iio-sensor-proxy iio-sensor-proxy-openrc"
 install="$pkgname.post-install $pkgname.post-upgrade"
 triggers="$pkgname.trigger=/boot:/boot/*:/usr/share/dtbs/*"
 source="rolex-touch-dtb shell.env rolex-audio.start"

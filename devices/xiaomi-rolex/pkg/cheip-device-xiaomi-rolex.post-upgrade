@@ -4,4 +4,7 @@
 /usr/libexec/cheip/rolex-touch-dtb || true
 # Audio routing runs from /etc/local.d (rolex-audio.start)
 rc-update add local default >/dev/null 2>&1
+# Auto-rotate: the accelerometer sits behind the DSP (qcom-smgr-accel, IIO
+# buffer only), the shell reads it through iio-sensor-proxy
+rc-update add iio-sensor-proxy default >/dev/null 2>&1
 exit 0
