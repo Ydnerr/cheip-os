@@ -129,6 +129,13 @@ Missing:
   The device tree part can live in the device package; the kernel change
   has to go to the kernel package first. Both come in a separate pull
   request.
+- **Touch panel variants**: the rolex device tree has two touch
+  controllers, FocalTech (0x38) and Goodix (0x5d), so some Redmi 4A units
+  probably ship with a Goodix panel. `rolex-touch-dtb` keeps FocalTech and
+  disables Goodix: tested on a FocalTech unit only. On a Goodix unit touch
+  would not work; keeping both nodes and only taking gpio64 out of their
+  pinctrl states should let the right one probe, but nobody could test it
+  yet.
 - **Suspend**: after a long screen-off with suspend, touch does not
   answer until a restart. Without suspend it is fine.
 - **GPU** (Adreno 308): works once `qcom/a300_pm4.fw` and
