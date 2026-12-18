@@ -6,11 +6,20 @@
 /usr/libexec/cheip/rolex-charger-dtb || true
 # Flashlight (SGM3780) and RGB notification LED (AW2013)
 /usr/libexec/cheip/rolex-leds-dtb || true
+# Services in the default runlevel. While an image is built, rc-update may
+# not be installed yet: then the runlevel link is made by hand
+enable() {
+	if command -v rc-update >/dev/null 2>&1; then
+		rc-update add "$1" default >/dev/null 2>&1 && return
+	fi
+	mkdir -p /etc/runlevels/default
+	ln -sf "/etc/init.d/$1" "/etc/runlevels/default/$1"
+}
 # Audio routing runs from /etc/local.d (rolex-audio.start)
-rc-update add local default >/dev/null 2>&1
+enable local
 # Auto-rotate: the accelerometer sits behind the DSP (qcom-smgr-accel, IIO
 # buffer only), the shell reads it through iio-sensor-proxy
-rc-update add iio-sensor-proxy default >/dev/null 2>&1
+enable iio-sensor-proxy
 # Charger drivers: loaded 30 seconds after boot (rolex-charger-load)
-rc-update add rolex-charger default >/dev/null 2>&1
+enable rolex-charger
 exit 0
