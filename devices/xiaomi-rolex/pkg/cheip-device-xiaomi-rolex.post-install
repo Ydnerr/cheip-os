@@ -4,6 +4,8 @@
 /usr/libexec/cheip/rolex-touch-dtb || true
 # Charger (SMB358) and fuel gauge (CW2015): not in the generic device tree
 /usr/libexec/cheip/rolex-charger-dtb || true
+# Flashlight (SGM3780) and RGB notification LED (AW2013)
+/usr/libexec/cheip/rolex-leds-dtb || true
 # Audio routing runs from /etc/local.d (rolex-audio.start)
 rc-update add local default >/dev/null 2>&1
 # Auto-rotate: the accelerometer sits behind the DSP (qcom-smgr-accel, IIO

@@ -11,16 +11,18 @@ DTB in place:
     plugged in), input limit 1.5 A written to both nibbles of register 01h
     (the chip takes it from the upper one, the smb347 driver only writes
     that one from summit,mains-current-limit-microamp)
-  - battery@62 (cellwise,cw2015) with the Sunwoda battery profile; no
-    power-supplies link: the SMB358 registers two supplies from one node,
-    and power_supply_am_i_supplied() crashed on the link
+  - battery@62 (cellwise,cw2015) with the Sunwoda battery profile, linked
+    to the charger (power-supplies): without the link the gauge always
+    reports Discharging and drops small rises. It used to crash when the
+    SMB358 also registered a "mains" supply; with USB only it does not
   - a simple-battery node: 4.35 V float, 1.3 A charge, 3030 mAh
   - pinctrl states for GPIO 61 and, when missing, the bus pins 18/19
   - l17 and l5 always on: they feed the CW2015, which asks for neither
     and got switched off in the late regulator cleanup
 
 Tested on a Redmi 4A (aftermarket battery) with 4.4 V / 1.3 A / 1.5 A: charging at about 1% in
-1.6 minutes from 77%, board warm only. 4.35 V here so a replacement
+1.6 minutes from 77%, board warm only; with the link and no kernel change
+the status follows plug and unplug (Charging / Discharging). 4.35 V here so a replacement
 battery that is not 4.4 V rated is not overcharged.
 
 Safe to run again: a tree that already has the nodes is left alone, and a
@@ -145,6 +147,7 @@ def patch(src):
         '\t\t\t\tcompatible = "cellwise,cw2015";',
         "\t\t\t\treg = <0x62>;",
         "\t\t\t\tmonitored-battery = <%s>;" % ph_bat,
+        "\t\t\t\tpower-supplies = <%s>;" % ph_chg,
         "\t\t\t\tcellwise,battery-profile = [%s];" % PROFILE,
         "\t\t\t};",
     ]

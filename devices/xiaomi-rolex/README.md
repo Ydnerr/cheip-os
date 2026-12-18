@@ -56,6 +56,11 @@ Back to MIUI: flash a stock MIUI fastboot ROM with Mi Flash.
     when the bus has none) and keeps l17 and l5 on (they feed the gauge).
     Input limit 1.5 A in both nibbles of register 01h (see Status). Runs
     with `rolex-touch-dtb`, same rules.
+  - `rolex-leds-dtb`: adds the flashlight (SGM3780 on GPIO 93 enable and
+    GPIO 90 flash, mainline `sgm3140` driver, LED `white:flash`) and the
+    RGB notification LED (AW2013 at 0x45 on `i2c@78b6000`, supplies l10
+    and l5, `red/green/blue:status`; red follows charging, green a full
+    battery). Same rules as the scripts above.
   - `rolex-charger-load` with `/etc/init.d/rolex-charger` and a modprobe
     blacklist: the charger drivers load 30 seconds after boot, not with
     udev at boot (that once ended in a boot loop). If the phone restarts
@@ -71,7 +76,8 @@ Back to MIUI: flash a stock MIUI fastboot ROM with Mi Flash.
 
 Works: display, touch (FT5306-class panel), USB network, Bluetooth
 (pairing, audio, sending and receiving files over OBEX Object Push),
-speaker and headphones, auto-rotate.
+speaker and headphones, auto-rotate, charging and battery level,
+flashlight, notification LED.
 
 Auto-rotate: the accelerometer is `qcom-smgr-accel` behind the DSP (with
 `qcom-smgr-prox`, `-gyro` and `-mag`). It only has an IIO buffer, no
@@ -122,28 +128,23 @@ Missing:
   the wcnss firmware (identical to `firmware-xiaomi-rolex`).
 - **Charging and battery**: the rolex charger is an external SMB358
   (I2C 0x57 on `i2c@7af5000`, IRQ GPIO 61) with a CW2015 fuel gauge
-  (0x62), not the PMIC charger. Charging works in the porter's builds
-  (status Charging, percentage and voltage rising, plug and unplug seen
-  within 10 s), and needs three things:
-  - device tree nodes for both chips (`smb347-charger`, `cw2015_battery`);
+  (0x62), not the PMIC charger. `rolex-charger-dtb` adds both, and no
+  kernel change is needed. Tested: status Charging and Discharging follow
+  plug and unplug, about 1% every 1.6 minutes with a 1.5 A charger, red LED
+  while charging. Two details matter:
   - `summit,mains-current-limit-microamp` on the charger: the SMB358 has
     one input and takes its input current limit from the upper nibble of
     register 01h, which the driver only writes from that property. With
     only the USB limit set it stays at 500 mA (register 01h = 0x14,
-    3Fh = 0x11) and charging is slow (about 1% every 6 minutes);
-  - a kernel change: the gauge is not linked to the charger
-    (`power-supplies` cannot be used, the charger registers two supplies
-    from one node), so `power_supply_am_i_supplied()` returns -19, the
-    gauge always reports Discharging and drops small rises. A fallback in
-    `cw2015_battery.c` that reads ONLINE from `smb347-usb` /
-    `smb347-mains` fixes it.
+    3Fh = 0x11, about 1% every 6 minutes; with it 0x44 and 0x14);
+  - `power-supplies` from the gauge to the charger: without it
+    `power_supply_am_i_supplied()` returns -19 and the gauge always reports
+    Discharging. The link only works with the "mains" supply left off
+    (no `summit,enable-mains-charging`); with two supplies from one node it
+    crashed.
 
-  The device package does the first two (`rolex-charger-dtb`), so the
-  battery charges, at about 1% every 1.6 minutes with a 1.5 A charger
-  (register 01h = 0x44, 3Fh = 0x14; tested with a 4.4 V float, the package
-  uses 4.35 V so a replacement battery that is not 4.4 V rated is not
-  overcharged). Until the kernel package has the `cw2015_battery.c`
-  change, the shell still shows Discharging and the level rises late.
+  The package uses a 4.35 V float (tested with 4.4 V), so a replacement
+  battery that is not 4.4 V rated is not overcharged.
 
   Battery profile: the Xiaomi kernel has two CW2015 profiles, "xinwangda"
   (Sunwoda pack) and "feimaotui" (Scud pack), and picks one by the
