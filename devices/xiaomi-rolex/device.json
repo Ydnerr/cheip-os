@@ -11,6 +11,8 @@
     "usb",
     "bluetooth",
     "audio",
+    "audio-speaker",
+    "headphone-jack",
     "rotation",
     "charging",
     "battery",
