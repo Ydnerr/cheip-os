@@ -90,6 +90,14 @@ echo "$count" > /sys/power/wakeup_count 2>/dev/null || { echo 0 > "$RTC/wakealar
 rm -f /run/cheip-sleep-why
 before=$(cat "$RTC/since_epoch")
 note "sleeping (at most ${secs} s)"
+# The shell turns the screen off with bl_power 4 only (the panel stays
+# enabled). Waking up, the display driver lights the backlight again
+# (bl_power 0): the panel came on blank after every 10-minute alarm while
+# the shell thought it was off. Remember it, put it back after waking.
+bl_saved=""
+for f in /sys/class/backlight/*/bl_power; do
+	[ -e "$f" ] && bl_saved="$bl_saved $f=$(cat "$f")"
+done
 sync
 # "mem" where the kernel offers it (what was tested overnight), else s2idle
 if grep -qw mem /sys/power/state; then state=mem; else state=freeze; fi
@@ -98,6 +106,21 @@ status=$?
 slept=$(($(cat "$RTC/since_epoch") - before))
 echo 0 > "$RTC/wakealarm" 2>/dev/null
 
+# Backlight as it was, only when the alarm woke the phone: after the power
+# button or the charger the shell decides (it turns the screen on itself)
+bl_back=""
+bl_restore() {
+	for kv in $bl_saved; do
+		f=${kv%=*}; v=${kv##*=}
+		if [ "$(cat "$f" 2>/dev/null)" != "$v" ]; then
+			echo "$v" > "$f" 2>/dev/null && bl_back=", backlight back off"
+		fi
+	done
+}
+alarm_woke=false
+[ "$slept" -ge $((secs - 2)) ] && alarm_woke=true
+$alarm_woke && bl_restore
+
 # Touch back (see above)
 T=/sys/bus/i2c/drivers/edt_ft5x06
 if [ -e "$T/1-0038" ]; then
@@ -105,6 +128,8 @@ if [ -e "$T/1-0038" ]; then
 	sleep 1
 	echo 1-0038 > "$T/bind" 2>/dev/null
 fi
+# once more: the display may light up a little after resume
+$alarm_woke && bl_restore
 
-note "awake after ${slept} s (status $status), battery $(cat /sys/class/power_supply/*cw*/capacity 2>/dev/null | head -n 1)%"
+note "awake after ${slept} s (status $status), battery $(cat /sys/class/power_supply/*cw*/capacity 2>/dev/null | head -n 1)%$bl_back"
 exit $status
