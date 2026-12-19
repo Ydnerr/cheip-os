@@ -6,6 +6,8 @@
 /usr/libexec/cheip/rolex-charger-dtb || true
 # Flashlight (SGM3780) and RGB notification LED (AW2013)
 /usr/libexec/cheip/rolex-leds-dtb || true
+# Front camera turned the other way on this board (rotation 270, not 90)
+/usr/libexec/cheip/rolex-camera-dtb || true
 # Services in the default runlevel. While an image is built, rc-update may
 # not be installed yet: then the runlevel link is made by hand
 enable() {

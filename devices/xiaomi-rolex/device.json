@@ -19,6 +19,7 @@
     "flashlight",
     "notification-led",
     "vibration",
+    "camera",
     "gpu",
     "gpu-ui"
   ],

@@ -61,6 +61,9 @@ Back to MIUI: flash a stock MIUI fastboot ROM with Mi Flash.
     RGB notification LED (AW2013 at 0x45 on `i2c@78b6000`, supplies l10
     and l5, `red/green/blue:status`; red follows charging, green a full
     battery). Same rules as the scripts above.
+  - `rolex-camera-dtb`: sets the front camera's `rotation` to 270 (the
+    generic tree says 90, which showed the picture upside down). Same
+    rules as the scripts above; it uses `fdtput` from dtc.
   - the `firmware-qcom-adreno-a300` dependency: postmarketOS's package of
     the Adreno a3xx microcode from linux-firmware (`a300_pm4.fw`,
     `a300_pfp.fw` in `/usr/lib/firmware/qcom`), which the Adreno 308 uses.
@@ -82,7 +85,15 @@ Back to MIUI: flash a stock MIUI fastboot ROM with Mi Flash.
 Works: display, touch (FT5306-class panel), USB network, Bluetooth
 (pairing, audio, sending and receiving files over OBEX Object Push),
 speaker and headphones, auto-rotate, charging and battery level,
-flashlight, notification LED, vibration, GPU rendering.
+flashlight, notification LED, vibration, front camera, GPU rendering.
+
+Front camera (OV5675): libcamera's soft ISP debayers its raw frames on the
+GPU (2592x1944 at about 30 fps with `cam`), the Camera app previews, takes
+photos and records video. The device package pulls in `libcamera`,
+`libcamera-gstreamer` and `libcamera-ipa`, and `rolex-camera-dtb` sets the
+sensor's `rotation` to 270: with the 90 of the generic tree the picture was
+upside down. On this phone the app is slow to open and the preview is not
+smooth, the GPU does both the debayering and the shell.
 
 GPU (Adreno 308): with the firmware above both files load when the shell
 opens the GPU, the shell runs on `linuxkms-femtovg` with no GPU failures and
@@ -178,7 +189,10 @@ Missing:
   yet.
 - **Suspend**: after a long screen-off with suspend, touch does not
   answer until a restart. Without suspend it is fine.
-- Not tested yet: microphone, camera, the other sensors.
+- Not tested yet: microphone, the other sensors.
+- **Rear camera**: not in the device tree yet (the second CCI bus is
+  empty) and its 13 MP sensor has no mainline driver, so only the front
+  camera works.
 - Modem (mobile data, calls, SMS): cannot be tested on the porter's unit,
   its radio hardware is broken. Neither in "works" nor in "missing".
 
