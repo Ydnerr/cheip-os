@@ -178,7 +178,9 @@ Missing:
   yet.
 - **Suspend**: after a long screen-off with suspend, touch does not
   answer until a restart. Without suspend it is fine.
-- Not tested yet: microphone, modem, camera, the other sensors.
+- Not tested yet: microphone, camera, the other sensors.
+- Modem (mobile data, calls, SMS): cannot be tested on the porter's unit,
+  its radio hardware is broken. Neither in "works" nor in "missing".
 
 ## Notes for the image build
 
