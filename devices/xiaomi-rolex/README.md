@@ -44,8 +44,8 @@ Back to MIUI: flash a stock MIUI fastboot ROM with Mi Flash.
     `0x38` and Goodix at `0x5d`, and both ask for GPIO 64 (reset). The
     second one fails with `pin GPIO_64 already requested` and touch is
     dead. The script turns FocalTech on as `edt,edt-ft5306` with its
-    supplies (L10, L5), takes gpio64 out of its pinctrl state (the driver
-    owns it through `reset-gpios`) and turns Goodix off. It runs at
+    supplies (L10, L5) and turns Goodix off. Its pinctrl state is left as
+    it is: with gpio64 taken out of it, an image stopped booting. It runs at
     install and from a trigger after every kernel update (`/boot`,
     `/usr/share/dtbs`). Running it twice changes nothing; a DTB that does
     not recompile is never replaced.
@@ -61,6 +61,11 @@ Back to MIUI: flash a stock MIUI fastboot ROM with Mi Flash.
     RGB notification LED (AW2013 at 0x45 on `i2c@78b6000`, supplies l10
     and l5, `red/green/blue:status`; red follows charging, green a full
     battery). Same rules as the scripts above.
+  - the `firmware-qcom-adreno-a300` dependency: postmarketOS's package of
+    the Adreno a3xx microcode from linux-firmware (`a300_pm4.fw`,
+    `a300_pfp.fw` in `/usr/lib/firmware/qcom`), which the Adreno 308 uses.
+    Without it the msm driver cannot start the GPU and the shell renders on
+    the CPU; `linux-firmware-qcom` is 210 MB for these two files.
   - `rolex-charger-load` with `/etc/init.d/rolex-charger` and a modprobe
     blacklist: the charger drivers load 30 seconds after boot, not with
     udev at boot (that once ended in a boot loop). If the phone restarts
@@ -77,7 +82,13 @@ Back to MIUI: flash a stock MIUI fastboot ROM with Mi Flash.
 Works: display, touch (FT5306-class panel), USB network, Bluetooth
 (pairing, audio, sending and receiving files over OBEX Object Push),
 speaker and headphones, auto-rotate, charging and battery level,
-flashlight, notification LED.
+flashlight, notification LED, GPU rendering.
+
+GPU (Adreno 308): with the firmware above both files load when the shell
+opens the GPU, the shell runs on `linuxkms-femtovg` with no GPU failures and
+the GPU clock goes up to 598 MHz. Scrolling stays at about 30 fps: a
+720x1280 frame takes about 20 ms of GPU work (measured in the porter's
+builds, which add frame statistics to the plain femtovg renderer).
 
 Auto-rotate: the accelerometer is `qcom-smgr-accel` behind the DSP (with
 `qcom-smgr-prox`, `-gyro` and `-mag`). It only has an IIO buffer, no
@@ -167,13 +178,6 @@ Missing:
   yet.
 - **Suspend**: after a long screen-off with suspend, touch does not
   answer until a restart. Without suspend it is fine.
-- **GPU** (Adreno 308): works once `qcom/a300_pm4.fw` and
-  `qcom/a300_pfp.fw` from linux-firmware are installed. Tested: both load
-  when the shell opens the GPU, the shell runs on `linuxkms-femtovg` with
-  no GPU failures, the GPU clock goes up to 598 MHz. The image does not
-  have them, so without them the shell falls back to CPU rendering.
-  `linux-firmware-qcom` is 210 MB, so the device package does not pull it
-  in yet; the porter's builds copy only these two files.
 - Not tested yet: microphone, modem, camera, the other sensors.
 
 ## Notes for the image build

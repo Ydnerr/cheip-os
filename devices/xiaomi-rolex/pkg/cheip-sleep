@@ -1,0 +1,102 @@
+#!/bin/sh
+# Suspend-to-idle of the Redmi 4A (rolex), for the Cheip OS automatic sleep.
+#
+#   cheip-sleep SECONDS      sleep at most SECONDS (0: no limit), if nothing
+#                            below needs the phone awake. Run as root
+#
+# Wakes: power button, charger plugged or pulled, the RTC alarm. Not touch,
+# not the modem (no calls on this port yet), not Wi-Fi: with WoWLAN on, the
+# wcn36xx firmware ends s2idle within a second, so Wi-Fi sleeps too.
+# Sleeps at most 10 minutes at a time, so mail and messages are fetched while
+# the shell keeps the phone awake for a while after each wake.
+# After waking, the FocalTech touch controller does not answer until its
+# driver is bound again (edt_ft5x06 on 1-0038): done here.
+#
+# /var/lib/cheip/no-sleep        never sleep
+# /var/lib/cheip/sleep-plugged   sleep even with a charger in (testing)
+# /var/lib/cheip/sleep-with-ssh  sleep even with an SSH session open
+LOG=/var/log/cheip-sleep.log
+RTC=/sys/class/rtc/rtc0
+MAX=600
+secs=${1:-}
+case "$secs" in ""|*[!0-9]*) echo "usage: cheip-sleep SECONDS" >&2; exit 2 ;; esac
+{ [ "$secs" -eq 0 ] || [ "$secs" -gt "$MAX" ]; } && secs=$MAX
+
+note() {
+	[ "$(stat -c %s "$LOG" 2>/dev/null || echo 0)" -lt 200000 ] || : > "$LOG"
+	echo "$(date '+%F %T') $*" >> "$LOG"
+}
+# refused: said once, not every half minute
+no() {
+	echo "$*"
+	[ "$(cat /run/cheip-sleep-why 2>/dev/null)" = "$*" ] || { echo "$*" > /run/cheip-sleep-why; note "awake: $*"; }
+	exit 3
+}
+
+[ ! -e /var/lib/cheip/no-sleep ] || no "switched off (/var/lib/cheip/no-sleep)"
+
+# A wake-up event from here on makes the write further down fail
+count=$(timeout 5 cat /sys/power/wakeup_count) || no "a wake-up event is being handled"
+
+# Screen on again since the shell asked (power button just pressed)
+for f in /sys/class/backlight/*/bl_power; do
+	[ ! -e "$f" ] || [ "$(cat "$f")" != 0 ] || no "the screen is on"
+done
+
+# On a charger: nothing to save. The charger driver loads 30 s after boot
+# (rolex-charger-load): until then we cannot tell, so stay awake
+if [ ! -e /var/lib/cheip/sleep-plugged ]; then
+	charger=
+	for p in /sys/class/power_supply/*; do
+		[ "$(cat "$p/type" 2>/dev/null)" != Battery ] || continue
+		[ -r "$p/online" ] || continue
+		charger=1
+		[ "$(cat "$p/online" 2>/dev/null)" = 0 ] || no "plugged in"
+	done
+	[ -n "$charger" ] || no "no charger driver yet, cannot tell if plugged in"
+fi
+
+# Anything playing or recording
+! grep -qs RUNNING /proc/asound/card*/pcm*/sub*/status || no "sound is playing or recording"
+
+# Flashlight on
+for f in /sys/class/leds/*flash*/brightness /sys/class/leds/*torch*/brightness; do
+	[ ! -e "$f" ] || [ "$(cat "$f")" = 0 ] || no "the flashlight is on"
+done
+
+# Installing or updating
+! pidof apk >/dev/null || no "packages are being installed"
+
+# Someone logged in over SSH: Wi-Fi would stop under them
+if [ ! -e /var/lib/cheip/sleep-with-ssh ]; then
+	{ pgrep -f 'sshd-session.*@pts' || pgrep -f 'sshd: .*@pts'; } >/dev/null 2>&1 && no "an SSH session is open"
+fi
+
+# A working modem cannot wake the phone yet: calls and messages would be lost
+if command -v mmcli >/dev/null && timeout 5 mmcli -L 2>/dev/null | grep -q /Modem/; then
+	no "a modem is in use, it could not wake the phone"
+fi
+
+echo 0 > "$RTC/wakealarm" 2>/dev/null
+echo "+$secs" > "$RTC/wakealarm" || no "cannot set the wake-up alarm"
+
+echo "$count" > /sys/power/wakeup_count 2>/dev/null || { echo 0 > "$RTC/wakealarm"; no "a wake-up event just came"; }
+rm -f /run/cheip-sleep-why
+before=$(cat "$RTC/since_epoch")
+note "sleeping (at most ${secs} s)"
+sync
+echo freeze > /sys/power/state
+status=$?
+slept=$(($(cat "$RTC/since_epoch") - before))
+echo 0 > "$RTC/wakealarm" 2>/dev/null
+
+# Touch back (see above)
+T=/sys/bus/i2c/drivers/edt_ft5x06
+if [ -e "$T/1-0038" ]; then
+	echo 1-0038 > "$T/unbind" 2>/dev/null
+	sleep 1
+	echo 1-0038 > "$T/bind" 2>/dev/null
+fi
+
+note "awake after ${slept} s (status $status), battery $(cat /sys/class/power_supply/*cw*/capacity 2>/dev/null | head -n 1)%"
+exit $status
