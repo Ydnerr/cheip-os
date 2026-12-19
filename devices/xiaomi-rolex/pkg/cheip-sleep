@@ -1,12 +1,12 @@
 #!/bin/sh
-# Suspend-to-idle of the Redmi 4A (rolex), for the Cheip OS automatic sleep.
+# Suspend of the Redmi 4A (rolex), for the Cheip OS automatic sleep.
 #
 #   cheip-sleep SECONDS      sleep at most SECONDS (0: no limit), if nothing
 #                            below needs the phone awake. Run as root
 #
 # Wakes: power button, charger plugged or pulled, the RTC alarm. Not touch,
-# not the modem (no calls on this port yet), not Wi-Fi: with WoWLAN on, the
-# wcn36xx firmware ends s2idle within a second, so Wi-Fi sleeps too.
+# not the modem, not Wi-Fi (Wake-on-WLAN stays off: with it on, the wcn36xx
+# firmware ends the sleep within a second).
 # Sleeps at most 10 minutes at a time, so mail and messages are fetched while
 # the shell keeps the phone awake for a while after each wake.
 # After waking, the FocalTech touch controller does not answer until its
@@ -34,6 +34,12 @@ no() {
 }
 
 [ ! -e /var/lib/cheip/no-sleep ] || no "switched off (/var/lib/cheip/no-sleep)"
+
+# Just booted: the shell, Wi-Fi, the sensors and the charger drivers (30 s
+# after boot) are still starting. Sleeping then made the power button slow
+# and the phone hard to wake; after the first minutes it sleeps fine all night
+up=$(cut -d. -f1 /proc/uptime)
+[ "$up" -ge 180 ] || no "just booted, waiting for 3 minutes of uptime"
 
 # A wake-up event from here on makes the write further down fail
 count=$(timeout 5 cat /sys/power/wakeup_count) || no "a wake-up event is being handled"
@@ -85,7 +91,9 @@ rm -f /run/cheip-sleep-why
 before=$(cat "$RTC/since_epoch")
 note "sleeping (at most ${secs} s)"
 sync
-echo freeze > /sys/power/state
+# "mem" where the kernel offers it (what was tested overnight), else s2idle
+if grep -qw mem /sys/power/state; then state=mem; else state=freeze; fi
+echo "$state" > /sys/power/state
 status=$?
 slept=$(($(cat "$RTC/since_epoch") - before))
 echo 0 > "$RTC/wakealarm" 2>/dev/null
