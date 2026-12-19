@@ -2,7 +2,7 @@
 pkgname=cheip-device-xiaomi-rolex
 pkgver=0.1.0
 pkgrel=7
-pkgdesc="Cheip OS on the Redmi 4A (rolex): touchscreen device tree fix, screen backend, audio routing, auto-rotate, charger, LEDs, GPU firmware"
+pkgdesc="Cheip OS on the Redmi 4A (rolex): device tree fixes, screen backend, audio, auto-rotate, charger, LEDs, GPU firmware"
 url="https://github.com/cheipstudio-cmyk/cheip-os"
 arch="noarch"
 license="GPL-3.0-or-later"
