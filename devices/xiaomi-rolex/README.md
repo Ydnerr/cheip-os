@@ -89,7 +89,7 @@ Back to MIUI: flash a stock MIUI fastboot ROM with Mi Flash.
 ## Status
 
 Works: display, touch (FT5306-class panel), USB network, Bluetooth
-(pairing, audio, sending and receiving files over OBEX Object Push),
+(pairing, audio; sending files needs a shell feature, see below),
 speaker and headphones, auto-rotate, charging and battery level,
 flashlight, notification LED, vibration, front camera, GPU rendering,
 suspend.
@@ -205,6 +205,10 @@ Missing:
   pinctrl states should let the right one probe, but nobody could test it
   yet.
 - Not tested yet: microphone, the other sensors.
+- **Bluetooth file transfer**: the radio side works (OBEX Object Push,
+  both ways, tested with obexd on the porter's builds), but Cheip OS has no
+  send or receive in its apps yet; that is a shell change for its own pull
+  request, not part of this device.
 - **Rear camera**: not in the device tree yet (the second CCI bus is
   empty) and its 13 MP sensor has no mainline driver, so only the front
   camera works.
