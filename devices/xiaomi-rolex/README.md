@@ -44,7 +44,11 @@ Back to MIUI: flash a stock MIUI fastboot ROM with Mi Flash.
     `0x38` and Goodix at `0x5d`, and both ask for GPIO 64 (reset). The
     second one fails with `pin GPIO_64 already requested` and touch is
     dead. The script turns FocalTech on as `edt,edt-ft5306` with its
-    supplies (L10, L5) and turns Goodix off. Its pinctrl state is left as
+    supplies (L10, L5) and turns Goodix off. The Goodix node's compatible
+    is renamed too: lk2nd turns on the node that matches the panel's
+    `touchscreen-compatible`, which is `goodix,gt911` for every rolex panel
+    in the lk2nd releases, and that put both controllers back on GPIO 64.
+    With the rename the plain lk2nd release works, no rebuilt lk2nd needed. Its pinctrl state is left as
     it is: the driver probes with gpio64 in it, no "already requested". It runs at
     install and from a trigger after every kernel update (`/boot`,
     `/usr/share/dtbs`). Running it twice changes nothing; a DTB that does

@@ -11,7 +11,12 @@ This script edits the compiled DTB in place:
     vcc-supply = L10, iovcc-supply = L5
   - the touch pinctrl state is left as it is: the driver probes with
     gpio64 in it (tested on the phone, no "already requested")
-  - touchscreen@5d (Goodix): disabled
+  - touchscreen@5d (Goodix): disabled, and its compatible renamed so
+    lk2nd cannot turn it back on. lk2nd enables the node whose compatible
+    is the panel's "touchscreen-compatible" by deleting its status; the
+    lk2nd releases say goodix,gt911 for every rolex panel, which made the
+    Goodix node fight FocalTech for GPIO 64 again. With no node left that
+    matches, lk2nd changes nothing
 
 It is safe to run again: an already edited DTB is left alone. A DTB that
 does not decompile or recompile is never replaced.
@@ -148,7 +153,32 @@ def patch(src, compat=COMPAT):
                '\t\t};\n') % pin_ph
         src = src[:te] + pin + src[te:]
 
-    return set_status(src, "5d", "disabled")
+    src = set_status(src, "5d", "disabled")
+    return hide_from_lk2nd(src, "5d")
+
+
+GOODIX_OFF = "cheip,goodix-gt911-off"
+
+
+def hide_from_lk2nd(s, addr):
+    """Rename goodix,* in the node's compatible: lk2nd looks it up by that."""
+    m = re.search(r"i2c@78b7000\s*\{", s)
+    if not m:
+        return s
+    bs = m.end()
+    be = block_end(s, bs)
+    mn = re.search(r"[\w,-]+@%s\s*\{" % addr, s[bs:be])
+    if not mn:
+        return s
+    ns = bs + mn.end()
+    ne = block_end(s, ns)
+    nb = s[ns:ne]
+    mc = re.search(r'(^|\n)(\s*)compatible\s*=\s*([^;]*);', nb)
+    if not mc or '"goodix,' not in mc.group(3):
+        return s
+    nb = nb[:mc.start(3)] + '"%s"' % GOODIX_OFF + nb[mc.end(3):]
+    log("touchscreen@%s: compatible -> %s (out of lk2nd's reach)" % (addr, GOODIX_OFF))
+    return s[:ns] + nb + s[ne:]
 
 
 def edit_dtb(dtb):
