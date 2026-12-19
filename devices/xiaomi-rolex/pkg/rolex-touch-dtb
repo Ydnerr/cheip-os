@@ -9,9 +9,8 @@ so whichever probes second fails with "pin GPIO_64 already requested".
 This script edits the compiled DTB in place:
   - touchscreen@38: status okay, compatible edt,edt-ft5306,
     vcc-supply = L10, iovcc-supply = L5
-  - the touch pinctrl state is left as it is: without gpio64 in it the
-    reset pin is not set up and the boot stopped while the touchscreen
-    probed (tested on the phone: with gpio64 kept, no "already requested")
+  - the touch pinctrl state is left as it is: the driver probes with
+    gpio64 in it (tested on the phone, no "already requested")
   - touchscreen@5d (Goodix): disabled
 
 It is safe to run again: an already edited DTB is left alone. A DTB that

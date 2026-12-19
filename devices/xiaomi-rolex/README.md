@@ -45,7 +45,7 @@ Back to MIUI: flash a stock MIUI fastboot ROM with Mi Flash.
     second one fails with `pin GPIO_64 already requested` and touch is
     dead. The script turns FocalTech on as `edt,edt-ft5306` with its
     supplies (L10, L5) and turns Goodix off. Its pinctrl state is left as
-    it is: with gpio64 taken out of it, an image stopped booting. It runs at
+    it is: the driver probes with gpio64 in it, no "already requested". It runs at
     install and from a trigger after every kernel update (`/boot`,
     `/usr/share/dtbs`). Running it twice changes nothing; a DTB that does
     not recompile is never replaced.
@@ -85,7 +85,18 @@ Back to MIUI: flash a stock MIUI fastboot ROM with Mi Flash.
 Works: display, touch (FT5306-class panel), USB network, Bluetooth
 (pairing, audio, sending and receiving files over OBEX Object Push),
 speaker and headphones, auto-rotate, charging and battery level,
-flashlight, notification LED, vibration, front camera, GPU rendering.
+flashlight, notification LED, vibration, front camera, GPU rendering,
+suspend.
+
+Suspend: Cheip's automatic sleep calls `cheip-sleep` from the device
+package when the screen is off. It refuses for the first 3 minutes after
+boot (right after boot, sleeping made the power button slow and the phone
+hard to wake), while plugged in, while sound plays, with the flashlight on,
+during apk, with an SSH session open or a modem in use. It sleeps for at
+most 10 minutes at a time and binds the touch driver again after waking
+(the FT5306 does not answer otherwise). Tested: it waited out the first 3
+minutes, slept, woke on the power button with touch working; suspend held
+all night on the porter's earlier builds. Log: `/var/log/cheip-sleep.log`.
 
 Front camera (OV5675): libcamera's soft ISP debayers its raw frames on the
 GPU (2592x1944 at about 30 fps with `cam`), the Camera app previews, takes
@@ -187,8 +198,6 @@ Missing:
   would not work; keeping both nodes and only taking gpio64 out of their
   pinctrl states should let the right one probe, but nobody could test it
   yet.
-- **Suspend**: after a long screen-off with suspend, touch does not
-  answer until a restart. Without suspend it is fine.
 - Not tested yet: microphone, the other sensors.
 - **Rear camera**: not in the device tree yet (the second CCI bus is
   empty) and its 13 MP sensor has no mainline driver, so only the front
