@@ -82,7 +82,7 @@ Back to MIUI: flash a stock MIUI fastboot ROM with Mi Flash.
 Works: display, touch (FT5306-class panel), USB network, Bluetooth
 (pairing, audio, sending and receiving files over OBEX Object Push),
 speaker and headphones, auto-rotate, charging and battery level,
-flashlight, notification LED, GPU rendering.
+flashlight, notification LED, vibration, GPU rendering.
 
 GPU (Adreno 308): with the firmware above both files load when the shell
 opens the GPU, the shell runs on `linuxkms-femtovg` with no GPU failures and
