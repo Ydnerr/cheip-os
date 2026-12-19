@@ -48,7 +48,9 @@ Back to MIUI: flash a stock MIUI fastboot ROM with Mi Flash.
     is renamed too: lk2nd turns on the node that matches the panel's
     `touchscreen-compatible`, which is `goodix,gt911` for every rolex panel
     in the lk2nd releases, and that put both controllers back on GPIO 64.
-    With the rename the plain lk2nd release works, no rebuilt lk2nd needed. Its pinctrl state is left as
+    With the rename the plain lk2nd release works, no rebuilt lk2nd needed
+    (tested: with the lk2nd release the running tree keeps the Goodix node
+    renamed and disabled, only the FocalTech one probes, touch works). Its pinctrl state is left as
     it is: the driver probes with gpio64 in it, no "already requested". It runs at
     install and from a trigger after every kernel update (`/boot`,
     `/usr/share/dtbs`). Running it twice changes nothing; a DTB that does
