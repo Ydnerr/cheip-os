@@ -86,8 +86,10 @@ Back to MIUI: flash a stock MIUI fastboot ROM with Mi Flash.
     while loading, the next boots skip them
     (`/var/lib/cheip/rolex-charger-try`).
   - `shell.env`: the panel is on the msm DRM driver, so the plain
-    `linuxkms-*` backends (GPU, then CPU after two GPU failures), scale
-    factor 2 (360 points wide).
+    `linuxkms-*` backends: Skia OpenGL when the shell was built with Skia,
+    else FemtoVG (also after one GPU failure, or with `femtovg` in
+    `/var/lib/cheip/renderer`), the CPU after two; scale factor 2 (360
+    points wide).
   - `rolex-audio.start` (`/etc/local.d`): enables the UCM profile at boot
     and follows the headphone jack (see Status).
 
@@ -121,10 +123,14 @@ upside down. On this phone the app is slow to open and the preview is not
 smooth, the GPU does both the debayering and the shell.
 
 GPU (Adreno 308): with the firmware above both files load when the shell
-opens the GPU, the shell runs on `linuxkms-femtovg` with no GPU failures and
-the GPU clock goes up to 598 MHz. Scrolling stays at about 30 fps: a
-720x1280 frame takes about 20 ms of GPU work (measured in the porter's
-builds, which add frame statistics to the plain femtovg renderer).
+opens the GPU and the GPU clock goes up to 598 MHz. With FemtoVG (the
+renderer of Cheip's aarch64 shells today) scrolling stays at about 30 fps:
+a frame takes 29.4 ms, 20.9 ms of it waiting for the GPU. A shell built
+with Skia (the `device-skia` feature, as on the Lumia; tested in the
+porter's builds) scrolls at 60 fps: 15.9 ms per frame, 7.7 ms waiting, the
+same CPU time. Both measured on the phone with frame statistics added to
+the plain femtovg and skia renderers. `shell.env` picks Skia when the
+shell has it.
 
 Auto-rotate: the accelerometer is `qcom-smgr-accel` behind the DSP (with
 `qcom-smgr-prox`, `-gyro` and `-mag`). It only has an IIO buffer, no
