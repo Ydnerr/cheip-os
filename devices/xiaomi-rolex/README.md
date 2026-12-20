@@ -99,9 +99,9 @@ package when the screen is off. It refuses for the first 3 minutes after
 boot (right after boot, sleeping made the power button slow and the phone
 hard to wake), while plugged in, while sound plays, with the flashlight on,
 during apk, with an SSH session open or a modem in use. It sleeps for at
-most 10 minutes at a time and binds the touch driver again after waking
+most 30 minutes at a time (mail and messages are fetched at each wake) and binds the touch driver again after waking
 (the FT5306 does not answer otherwise). The shell turns the screen off with
-the backlight's `bl_power` only, and waking from the 10-minute alarm the
+the backlight's `bl_power` only, and waking from its alarm the
 display driver lit the backlight again on a blank panel; the helper puts
 `bl_power` back as it was after an alarm wake. Tested: it waited out the first 3
 minutes, slept, woke on the power button with touch working; suspend held

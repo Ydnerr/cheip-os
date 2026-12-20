@@ -7,8 +7,10 @@
 # Wakes: power button, charger plugged or pulled, the RTC alarm. Not touch,
 # not the modem, not Wi-Fi (Wake-on-WLAN stays off: with it on, the wcn36xx
 # firmware ends the sleep within a second).
-# Sleeps at most 10 minutes at a time, so mail and messages are fetched while
-# the shell keeps the phone awake for a while after each wake.
+# Sleeps at most 30 minutes at a time: mail and messages are fetched while
+# the shell keeps the phone awake for a while after each wake. With 10
+# minutes the phone lost 3-4 % an hour asleep (s2idle, about 30 s awake per
+# wake); fewer wakes, less drain.
 # After waking, the FocalTech touch controller does not answer until its
 # driver is bound again (edt_ft5x06 on 1-0038): done here.
 #
@@ -17,7 +19,7 @@
 # /var/lib/cheip/sleep-with-ssh  sleep even with an SSH session open
 LOG=/var/log/cheip-sleep.log
 RTC=/sys/class/rtc/rtc0
-MAX=600
+MAX=1800
 secs=${1:-}
 case "$secs" in ""|*[!0-9]*) echo "usage: cheip-sleep SECONDS" >&2; exit 2 ;; esac
 { [ "$secs" -eq 0 ] || [ "$secs" -gt "$MAX" ]; } && secs=$MAX
