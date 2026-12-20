@@ -13,6 +13,7 @@ pub const FF_RUMBLE: u16 = 0x50;
 pub const KEY_VOLUMEDOWN: u16 = 114;
 pub const KEY_VOLUMEUP: u16 = 115;
 pub const KEY_POWER: u16 = 116;
+pub const KEY_A: u16 = 30;
 pub const KEY_HOME: u16 = 102;
 pub const KEY_MENU: u16 = 139;
 pub const KEY_BACK: u16 = 158;
