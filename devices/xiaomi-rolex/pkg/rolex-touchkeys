@@ -1,0 +1,137 @@
+#!/usr/bin/python3
+"""Redmi 4A (xiaomi-rolex): the three capacitive keys below the screen.
+
+They belong to the FocalTech touchscreen: its firmware reports a touch on a
+key as a contact at y 2000 (the screen ends at 1279), x about 140 (left,
+recent apps), 360 (home) or 580 (back), as the Android device tree has it
+(ftech,virtual-key1..3 = <139 140 2000>, <172 360 2000>, <158 580 2000>).
+The mainline driver passes them on as plain touches.
+
+This turns them into keys on a uinput device, "rolex touch keys": KEY_MENU,
+KEY_HOME and KEY_BACK, which the Cheip shell reads as Recents, Home and
+Back. The shell looks for key devices once when it starts, so the service
+starts before cheip-shell. It sleeps on the touchscreen's events (nothing
+polls) and finds the touchscreen again when it comes back after the touch
+driver is bound again (after suspend).
+"""
+import fcntl
+import glob
+import os
+import struct
+import sys
+import time
+
+EV_SYN, EV_KEY, EV_ABS = 0x00, 0x01, 0x03
+SYN_REPORT = 0
+ABS_MT_SLOT, ABS_MT_POSITION_X, ABS_MT_POSITION_Y, ABS_MT_TRACKING_ID = 0x2F, 0x35, 0x36, 0x39
+KEY_HOME, KEY_MENU, KEY_BACK = 102, 139, 158
+
+TOUCH_NAME = "generic ft5x06"
+KEY_Y = 1600  # keys come at y 2000; the screen's last row is 1279
+# x below the limit -> key (keys at 140, 360, 580 on a 720 wide panel)
+KEYS = ((250, KEY_MENU), (470, KEY_HOME), (1 << 30, KEY_BACK))
+
+EV = struct.Struct("@llHHi")  # struct input_event: timeval, type, code, value
+UI_SET_EVBIT = 0x40045564
+UI_SET_KEYBIT = 0x40045565
+UI_DEV_CREATE = 0x5501
+BUS_VIRTUAL = 0x06
+DEBUG = os.environ.get("ROLEX_TOUCHKEYS_DEBUG") == "1"
+
+
+def log(msg):
+    print("rolex-touchkeys: " + msg, file=sys.stderr, flush=True)
+
+
+def make_keys():
+    fd = os.open("/dev/uinput", os.O_WRONLY | os.O_NONBLOCK)
+    fcntl.ioctl(fd, UI_SET_EVBIT, EV_KEY)
+    for _, code in KEYS:
+        fcntl.ioctl(fd, UI_SET_KEYBIT, code)
+    # struct uinput_user_dev: name[80], input_id, ff_effects_max, 4 x abs[64]
+    dev = struct.pack("80sHHHHI", b"rolex touch keys", BUS_VIRTUAL, 0, 0, 1, 0)
+    dev += b"\0" * (4 * 64 * 4)
+    os.write(fd, dev)
+    fcntl.ioctl(fd, UI_DEV_CREATE)
+    return fd
+
+
+def emit(fd, code, value):
+    os.write(fd, EV.pack(0, 0, EV_KEY, code, value) + EV.pack(0, 0, EV_SYN, SYN_REPORT, 0))
+    if DEBUG:
+        log("key %d %s" % (code, "down" if value else "up"))
+
+
+def key_for(x):
+    for limit, code in KEYS:
+        if x < limit:
+            return code
+    return KEY_BACK
+
+
+def find_touch():
+    for name_file in glob.glob("/sys/class/input/event*/device/name"):
+        try:
+            with open(name_file) as f:
+                if f.read().strip() == TOUCH_NAME:
+                    return "/dev/input/" + name_file.split("/")[4]
+        except OSError:
+            pass
+    return None
+
+
+def run(keys_fd, path):
+    slot = 0
+    contacts = {}  # slot -> {"x", "y", "key"}
+    fd = os.open(path, os.O_RDONLY)
+    log("reading " + path)
+    try:
+        while True:
+            data = os.read(fd, EV.size * 64)
+            if not data:
+                raise OSError("no more events")
+            for i in range(0, len(data) - EV.size + 1, EV.size):
+                _, _, kind, code, value = EV.unpack_from(data, i)
+                if kind == EV_ABS:
+                    if code == ABS_MT_SLOT:
+                        slot = value
+                    elif code == ABS_MT_TRACKING_ID:
+                        c = contacts.pop(slot, None)
+                        if c and c.get("key"):
+                            emit(keys_fd, c["key"], 0)
+                        if value >= 0:
+                            contacts[slot] = {}
+                    elif code == ABS_MT_POSITION_X:
+                        contacts.setdefault(slot, {})["x"] = value
+                    elif code == ABS_MT_POSITION_Y:
+                        contacts.setdefault(slot, {})["y"] = value
+                elif kind == EV_SYN and code == SYN_REPORT:
+                    for c in contacts.values():
+                        if "key" not in c and c.get("y", 0) >= KEY_Y and "x" in c:
+                            c["key"] = key_for(c["x"])
+                            if DEBUG:
+                                log("contact x %d y %d" % (c["x"], c["y"]))
+                            emit(keys_fd, c["key"], 1)
+    finally:
+        for c in contacts.values():
+            if c.get("key"):
+                emit(keys_fd, c["key"], 0)
+        os.close(fd)
+
+
+def main():
+    keys_fd = make_keys()
+    while True:
+        path = find_touch()
+        if not path:
+            time.sleep(1)  # only while the touch driver is being bound again
+            continue
+        try:
+            run(keys_fd, path)
+        except OSError as e:
+            log("%s: %s, looking for the touchscreen again" % (path, e))
+            time.sleep(0.5)
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,18 @@
+#!/sbin/openrc-run
+# Redmi 4A: the capacitive keys below the screen as Recents, Home, Back
+description="Redmi 4A capacitive keys"
+command=/usr/libexec/cheip/rolex-touchkeys
+command_background=true
+pidfile=/run/${RC_SVCNAME}.pid
+output_log=/var/log/rolex-touchkeys.log
+error_log=/var/log/rolex-touchkeys.log
+
+depend() {
+	after udev
+	# the shell looks for key devices once, when it starts
+	before cheip-shell
+}
+
+start_pre() {
+	[ -e /dev/uinput ] || modprobe -q uinput || true
+}

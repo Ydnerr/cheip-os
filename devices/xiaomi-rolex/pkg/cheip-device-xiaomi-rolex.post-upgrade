@@ -33,4 +33,6 @@ enable local
 enable iio-sensor-proxy
 # Charger drivers: loaded 30 seconds after boot (rolex-charger-load)
 enable rolex-charger
+# capacitive keys below the screen (before cheip-shell, see the service)
+enable rolex-touchkeys
 exit 0
