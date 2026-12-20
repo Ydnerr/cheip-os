@@ -67,6 +67,11 @@ Back to MIUI: flash a stock MIUI fastboot ROM with Mi Flash.
     RGB notification LED (AW2013 at 0x45 on `i2c@78b6000`, supplies l10
     and l5, `red/green/blue:status`; red follows charging, green a full
     battery). Same rules as the scripts above.
+  - `rolex-charge-led` (run by udev, `90-rolex-charge-led.rules`): the
+    notification LED while charging as on MIUI, red below 90 %, green from
+    90 % or full, off on battery. The kernel triggers had no threshold
+    (green only at 100 %). It runs on the gauge's and the charger's change
+    events, nothing polls.
   - `rolex-camera-dtb`: sets the front camera's `rotation` to 270 (the
     generic tree says 90, which showed the picture upside down). Same
     rules as the scripts above; it uses `fdtput` from dtc.
