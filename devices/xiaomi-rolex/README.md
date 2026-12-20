@@ -92,6 +92,9 @@ Back to MIUI: flash a stock MIUI fastboot ROM with Mi Flash.
     points wide).
   - `rolex-audio.start` (`/etc/local.d`): enables the UCM profile at boot
     and follows the headphone jack (see Status).
+  - `rolex-touchkeys` with `/etc/init.d/rolex-touchkeys`: the three
+    capacitive keys below the screen as Recents, Home and Back (see
+    Status).
 
 ## Status
 
@@ -99,7 +102,26 @@ Works: display, touch (FT5306-class panel), USB network, Bluetooth
 (pairing, audio; sending files needs a shell feature, see below),
 speaker and headphones, auto-rotate, charging and battery level,
 flashlight, notification LED, vibration, front camera, GPU rendering,
-suspend.
+suspend, the capacitive keys.
+
+Keys: the FocalTech firmware reports a touch on one of the three keys
+below the screen as a contact at y 2000 (the screen ends at 1279), x 120
+for recent apps on the left, 360 for home, 600 for back on the right; the
+mainline driver passes them on as plain touches. `rolex-touchkeys` reads
+the touchscreen (found by its driver, `edt_ft5x06`) and sends KEY_MENU,
+KEY_HOME and KEY_BACK from a uinput device, "rolex touch keys", which the
+shell reads as Recents, Home and Back. A key counts when the finger lifts:
+a finger that goes from a key up onto the screen is a swipe, one that came
+down onto the keys is no key, and nothing is sent while the screen is off
+(Home would wake the phone in a pocket). The service starts before
+`cheip-shell`, which looks for key devices once, and waits until the
+device is there. The shell also takes each key as a touch on the bottom
+row of the screen (it keeps a touch past the edge inside the window): with
+3-button navigation that row holds the on-screen buttons (back on the
+left, recent apps on the right), so use gesture navigation. A navigation
+mode with nothing on the screen, for phones with such keys, is a shell
+change for its own pull request. Tested on the phone: the three keys, with
+gesture navigation.
 
 Suspend: Cheip's automatic sleep calls `cheip-sleep` from the device
 package when the screen is off. It refuses for the first 3 minutes after
