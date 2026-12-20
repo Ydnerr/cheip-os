@@ -7,9 +7,12 @@ recent apps), 360 (home) or 580 (back), as the Android device tree has it
 (ftech,virtual-key1..3 = <139 140 2000>, <172 360 2000>, <158 580 2000>).
 The mainline driver passes them on as plain touches.
 
-This turns them into keys on a uinput device, "rolex touch keys": KEY_MENU,
-KEY_HOME and KEY_BACK, which the Cheip shell reads as Recents, Home and
-Back. The shell looks for key devices once when it starts, so the service
+This turns them into keys on a uinput device, "rolex touch keys": KEY_MENU
+(recent apps), KEY_HOME and KEY_BACK, which the Cheip shell reads as
+Recents, Home and Back. The keys on the phone: left recent apps, middle
+home, right back. Their contacts come mirrored: the right key (back) at the
+small x, the left one (recent apps) at the large x (tested: with the
+Android tree's order, back and recent apps were swapped). The shell looks for key devices once when it starts, so the service
 starts before cheip-shell. It sleeps on the touchscreen's events (nothing
 polls) and finds the touchscreen again when it comes back after the touch
 driver is bound again (after suspend).
@@ -28,8 +31,9 @@ KEY_HOME, KEY_MENU, KEY_BACK = 102, 139, 158
 
 TOUCH_NAME = "generic ft5x06"
 KEY_Y = 1600  # keys come at y 2000; the screen's last row is 1279
-# x below the limit -> key (keys at 140, 360, 580 on a 720 wide panel)
-KEYS = ((250, KEY_MENU), (470, KEY_HOME), (1 << 30, KEY_BACK))
+# x below the limit -> key (contacts at about 140, 360, 580 on a 720 wide
+# panel; mirrored: small x is the right key, back)
+KEYS = ((250, KEY_BACK), (470, KEY_HOME), (1 << 30, KEY_MENU))
 
 EV = struct.Struct("@llHHi")  # struct input_event: timeval, type, code, value
 UI_SET_EVBIT = 0x40045564
@@ -66,7 +70,7 @@ def key_for(x):
     for limit, code in KEYS:
         if x < limit:
             return code
-    return KEY_BACK
+    return KEYS[-1][1]
 
 
 def find_touch():
