@@ -22,7 +22,7 @@
     "flashlight",
     "notification-led",
     "vibration",
-    "camera",
+    "camera-front",
     "gpu",
     "gpu-ui",
     "suspend"
