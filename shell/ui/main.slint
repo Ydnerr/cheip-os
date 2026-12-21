@@ -137,6 +137,14 @@ export component AppWindow inherits Window {
     // Avanzamento del gesto di chiusura (0 = app intera, 1 = scheda piccola)
     property <float> drag-p: min(1, max(0, Shell.close-drag / 420px));
     property <bool> dragging: Shell.close-drag > 0px;
+    // Quick settings all the way down and at rest: their opaque panel covers
+    // the window, so what is under it is not drawn. It was, every frame the
+    // tiles opened or the notifications scrolled, the whole home or app
+    property <bool> under-controls: Shell.controls-open && controls.lift == 0px && abs(controls.y) < 0.5px;
+    // Quick settings being pulled, or easing in or out: nothing in the panel
+    // or under it changes while it slides, so each is drawn once into a
+    // texture and moved, not walked and drawn again on every frame
+    property <bool> controls-moving: controls.visible && !root.under-controls;
     // On-screen keyboard: open while a text field has focus, apps shrink above it
     property <bool> kb-open: TextInputInterface.text-input-focused || (Shell.wl-app && Shell.wl-kb && Shell.app-open) || (Shell.app-open && Shell.app-id == "code" && CodeG.typing);
     property <length> kb-h: root.kb-open ? kb.height : 0px;
@@ -181,7 +189,8 @@ export component AppWindow inherits Window {
         // covers it, and a translucent home is a full-screen layer to blend.
         // Lite hides it at once; on the GPU only once the window has fully grown
         // and is not being dragged or easing back from a drag
-        visible: root.awake && !(Shell.app-open && !root.dragging && (Theme.lite || (host.t > 0.999 && host.dp < 0.001))) && !(DetoxG.active && !Shell.app-open);
+        visible: root.awake && !root.under-controls && !(Shell.app-open && !root.dragging && (Theme.lite || (host.t > 0.999 && host.dp < 0.001))) && !(DetoxG.active && !Shell.app-open);
+        cache-rendering-hint: root.controls-moving && !host.moving;
         // No scaling of the home while an app opens or closes: a scale that
         // changes every frame makes Skia rasterize every label and icon again
         // at a new size, on the CPU (open and close at about 5 fps, 0.4.93).
@@ -215,7 +224,7 @@ export component AppWindow inherits Window {
         animate opacity { duration: 280ms; easing: Theme.ease; }
         // Hidden: skip the whole subtree (otherwise every item is still
         // walked and bounds-tested each frame)
-        visible: root.awake && self.opacity > 0.01;
+        visible: root.awake && self.opacity > 0.01 && !root.under-controls;
     }
 
     // Finestra app: nasce dall'icona toccata e si espande a tutto schermo.
@@ -250,7 +259,11 @@ export component AppWindow inherits Window {
         property <length> from-h: Shell.from-h >= 0px ? Shell.from-h : Shell.from-size;
         height: self.from-h + (self.card-h - self.from-h) * self.t;
         border-radius: (Shell.from-h >= 0px ? 20px : Shell.from-size * 0.4) * (1 - self.t) + 32px * min(1, self.dp * 4) * self.t;
-        visible: root.awake && self.t > 0.002;
+        // Under the quick settings a built-in app is skipped or cached like
+        // the home. A Wayland app is left as it is: it is one texture, and
+        // one that can change every frame (a video) would only refill a cache
+        visible: root.awake && self.t > 0.002 && !(root.under-controls && !Shell.wl-app);
+        cache-rendering-hint: root.controls-moving && !self.moving && !Shell.wl-app;
         clip: true;
         background: Theme.surface;
 
@@ -648,6 +661,7 @@ export component AppWindow inherits Window {
         y: Shell.controls-open ? -self.lift : -root.height + min(root.height, Shell.controls-drag * 1.15);
         animate y { duration: (Shell.controls-drag > 0px || self.lift > 0px) ? 0ms : (Theme.lite ? 260ms : 380ms); easing: Theme.lite ? ease-out : spring(0.15); }
         visible: root.awake && self.y > -root.height + 0.5px;
+        cache-rendering-hint: root.controls-moving;
     }
 
     // Notifica a comparsa: scende dall'alto, tocca per aprire, scorri su per chiudere
