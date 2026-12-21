@@ -2207,9 +2207,12 @@ export component ControlsPanel inherits Rectangle {
     property <float> e0: root.e;
     property <length> full-h: (ceil(root.nbig / 2) + ceil((Sys.toggles.length - root.nbig) / 4)) * (root.th + root.gap);
     property <length> sl-y: root.ty + root.full-h + 4px;
-    // where the notifications start: under one row, or under everything
+    // where the notifications start: under one row, or under everything.
+    // With every tile open the handle has a strip of its own under the
+    // brightness: at 70px it sat on the slider's lower edge, and its tap area
+    // took the middle of the slider there
     property <length> small-bottom: root.ty + root.th + 22px;
-    property <length> big-bottom: root.sl-y + 70px;
+    property <length> big-bottom: root.sl-y + bright.height + 32px;
     property <length> list-y: root.small-bottom + (root.big-bottom - root.small-bottom) * root.ee;
 
     qs := SwipeGestureHandler {
@@ -2253,7 +2256,7 @@ export component ControlsPanel inherits Rectangle {
                     t: t; i: i; nbig: root.nbig; ee: root.ee;
                     pad: root.pad; gap: root.gap; th: root.th; ty: root.ty; big-w: root.big-w; small-w: root.small-w;
                 }
-                Slider {
+                bright := Slider {
                     x: root.pad; y: root.sl-y - (1 - root.ee) * 40px; width: root.cw - 2 * root.pad; track: root.short ? 40px : 52px;
                     icon: Icons.brightness; value <=> Sys.brightness;
                     changed(v) => { Sys.brightness = v; Sys.brightness-changed(v); }
