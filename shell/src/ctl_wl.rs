@@ -1085,9 +1085,7 @@ fn own_home(app: &str) -> Vec<String> {
 /// is not closed by this
 fn denied_devices(cam: bool, mic: bool) -> Vec<String> {
     let mut out = Vec::new();
-    let mut deny = |p: std::path::PathBuf| {
-        out.extend(["--dev-bind".to_string(), "/dev/null".to_string(), p.to_string_lossy().to_string()]);
-    };
+    let mut deny = |p: std::path::PathBuf| out.extend(hide_device(&p));
     if cam {
         for e in std::fs::read_dir("/dev").into_iter().flatten().flatten() {
             let n = e.file_name().to_string_lossy().to_string();
@@ -1105,6 +1103,28 @@ fn denied_devices(cam: bool, mic: bool) -> Vec<String> {
         }
     }
     out
+}
+
+/// One entry of /dev out of an app's sight: /dev/null over a device, an empty
+/// folder over a folder. On the Redmi 4A /dev/media is a folder: /dev/null
+/// does not go over it, bubblewrap stopped there ("Destination is not a file")
+/// and no Linux app opened
+fn hide_device(p: &std::path::Path) -> Vec<String> {
+    let at = p.to_string_lossy().to_string();
+    if p.is_dir() {
+        vec!["--tmpfs".to_string(), at]
+    } else {
+        vec!["--dev-bind".to_string(), "/dev/null".to_string(), at]
+    }
+}
+
+#[cfg(test)]
+mod sandbox_tests {
+    #[test]
+    fn a_folder_in_dev_is_not_a_device() {
+        assert_eq!(super::hide_device(std::path::Path::new("/dev")), ["--tmpfs", "/dev"]);
+        assert_eq!(super::hide_device(std::path::Path::new("/dev/zero")), ["--dev-bind", "/dev/null", "/dev/zero"]);
+    }
 }
 
 fn spawn_app(app: &str, prog: &str, args: &[String], socket: &str) {
