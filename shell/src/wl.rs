@@ -476,7 +476,7 @@ impl CompositorHandler for State {
         }
         // Android has drawn a whole frame: its windows in their order
         if surface == &root {
-            self.wins.sort_by_key(|w| w.drawn);
+            // (mutation) no sort
         }
         // Title changes come with commits
         let mut changed = Vec::new();
