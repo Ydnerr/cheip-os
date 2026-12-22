@@ -2203,6 +2203,11 @@ thread_local! {
     static SHOTS: RefCell<std::collections::HashMap<String, slint::Image>> = RefCell::new(Default::default());
 }
 
+/// An outside app is on screen and has not drawn anything yet
+fn nothing_drawn(g: &Shell) -> bool {
+    g.get_wl_app() && !g.get_wl_has_frame()
+}
+
 /// Picture of the app on screen, a third of the size (240 x 427): one
 /// offscreen render and a read back, taken while the app is still full screen
 fn capture_app(ui: &AppWindow) {
@@ -2211,6 +2216,15 @@ fn capture_app(ui: &AppWindow) {
         return;
     }
     let id = g.get_app_id().to_string();
+    // An app that quits at start closes while it is still opening: the picture
+    // was the home behind it, with the app's card in the middle. The next try
+    // opened with that picture and took one of it, a home inside a home
+    // inside a home
+    if nothing_drawn(&g) {
+        SHOTS.with(|m| m.borrow_mut().remove(&id));
+        g.set_has_app_shot(false);
+        return;
+    }
     ui.global::<Shell>().set_capturing(true);
     let buf = ui.window().take_snapshot();
     ui.global::<Shell>().set_capturing(false);
