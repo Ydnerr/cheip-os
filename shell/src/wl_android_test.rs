@@ -12,7 +12,7 @@ const RED: Colour = [255, 0, 0, 255];
 const GREEN: Colour = [0, 255, 0, 255];
 const BLUE: Colour = [0, 0, 255, 255];
 const CLEAR: Colour = [0; 4];
-/// Side of every picture, in pixels
+/// Side of every picture, in pixels (the clear one is a single pixel)
 const SIDE: u32 = 8;
 
 /// A Wayland string: its length with the final zero, padded to whole words
@@ -90,7 +90,8 @@ impl Waydroid {
         w.send(Some(&file));
         for (n, c) in colours.iter().enumerate() {
             let b = w.id();
-            w.ask(pool, 0, &[b, n as u32 * one, SIDE, SIDE, SIDE * 4, 0]);
+            let side = if *c == CLEAR { 1 } else { SIDE };
+            w.ask(pool, 0, &[b, n as u32 * one, side, side, side * 4, 0]);
             w.pictures.push((*c, b));
         }
         w.round_trip();
@@ -282,9 +283,8 @@ impl Screen {
                     for l in &layers {
                         let LayerContent::Shm { pixels, bgra, .. } = &l.content else { panic!("not in memory") };
                         let p = pixels.lock().unwrap();
-                        if p[3] == 255 {
-                            top = if *bgra { [p[2], p[1], p[0], p[3]] } else { [p[0], p[1], p[2], p[3]] };
-                        }
+                        top = if *bgra { [p[2], p[1], p[0], p[3]] } else { [p[0], p[1], p[2], p[3]] };
+                        assert_ne!(top, CLEAR, "a layer with nothing to see");
                     }
                     (id, top)
                 }

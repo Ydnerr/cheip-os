@@ -173,6 +173,15 @@ struct SurfacePixels {
     damage: Vec<(i32, i32)>,
 }
 
+impl SurfacePixels {
+    /// One clear pixel stretched over the screen, the background Waydroid puts
+    /// under every window of Android: nothing to see, but a whole screen to
+    /// blend at every frame
+    fn is_clear(&self) -> bool {
+        self.w == 1 && self.h == 1 && self.pixels.lock().unwrap().iter().all(|b| *b == 0)
+    }
+}
+
 /// A damaged rectangle in buffer pixels
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Rect {
@@ -852,7 +861,7 @@ fn paint_tree(surface: &WlSurface, at: Point<i32, Logical>, out: &mut [u8], ow: 
             }
             let Some(px) = states.data_map.get::<Mutex<SurfacePixels>>() else { return };
             let px = px.lock().unwrap();
-            if px.w == 0 {
+            if px.w == 0 || px.is_clear() {
                 return;
             }
             let pixels = px.pixels.lock().unwrap();
@@ -1167,7 +1176,7 @@ impl State {
                 }
                 let px = st.data_map.get::<Mutex<SurfacePixels>>()?;
                 let mut px = px.lock().unwrap();
-                if px.w == 0 {
+                if px.w == 0 || px.is_clear() {
                     return None;
                 }
                 // the kept picture itself (no copy): the shell uploads the
