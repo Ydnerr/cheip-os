@@ -957,6 +957,36 @@ fn gpu_pressure_free(free_mb: u64) {
 /// Desktop apps started by the shell: (app, pid)
 static PIDS: std::sync::Mutex<Vec<(String, u32)>> = std::sync::Mutex::new(Vec::new());
 
+/// An app has ended. The system gives its process number to another program
+/// sooner or later, and what the shell went on sending there (pause, go on,
+/// close) would reach that one. What the app left running keeps the number
+/// taken, and the app in the list
+fn forget_ended(pid: u32) {
+    let left = unsafe { libc::kill(-(pid as i32), 0) } == 0;
+    if !left {
+        PIDS.lock().unwrap_or_else(|e| e.into_inner()).retain(|(_, p)| *p != pid);
+    }
+}
+
+#[cfg(test)]
+mod ended_tests {
+    use std::os::unix::process::CommandExt;
+
+    #[test]
+    fn an_app_that_ended_is_forgotten() {
+        let known = |pid: u32| super::app_pids().iter().any(|(_, p)| *p == pid);
+        let mut app = std::process::Command::new("sleep").arg("60").process_group(0).spawn().unwrap();
+        let pid = app.id();
+        super::PIDS.lock().unwrap().push(("linux.ended".into(), pid));
+        super::forget_ended(pid);
+        assert!(known(pid));
+        app.kill().unwrap();
+        app.wait().unwrap();
+        super::forget_ended(pid);
+        assert!(!known(pid));
+    }
+}
+
 fn mem_available_mb() -> u64 {
     std::fs::read_to_string("/proc/meminfo")
         .ok()
@@ -1204,6 +1234,7 @@ fn spawn_app(app: &str, prog: &str, args: &[String], socket: &str) {
                     Ok(_) => t.elapsed() < std::time::Duration::from_secs(30),
                     Err(_) => false,
                 };
+                forget_ended(child.id());
                 if quick {
                     eprintln!("wayland: {app_s} closed at start");
                     let _ = slint::invoke_from_event_loop(move || {
