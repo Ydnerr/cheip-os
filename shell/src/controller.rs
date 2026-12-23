@@ -1474,7 +1474,21 @@ pub fn start_hw_thread() {
     let _ = std::thread::Builder::new().name("hw-reader".into()).spawn(|| {
         let mut ticks = None;
         let mut n: u32 = 0;
+        let mut apps = None;
         loop {
+            // Android apps installed from inside Android (Aurora Store, F-Droid):
+            // nobody told the home, they showed up only after some other app
+            // was opened
+            let now = sys::android_apps_stamp();
+            if now != apps {
+                apps = now;
+                let _ = slint::invoke_from_event_loop(|| {
+                    let (Some(ui), Some(st)) = (ui_handle(), shared()) else { return };
+                    if let Ok(s) = st.try_borrow() {
+                        push_apps(&ui, &s);
+                    };
+                });
+            }
             let prev = hw_snapshot();
             // A panic in one reading must not stop the battery and the rest
             let Ok(hw) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| read_hw(&mut ticks, 5.0, n % 6 == 0, &prev))) else {

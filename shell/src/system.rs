@@ -1122,14 +1122,26 @@ pub fn waydroid_running() -> bool {
 /// (pacchetto, nome, percorso icona)
 /// Packages that come with the Android image (LineageOS for Waydroid)
 pub fn is_android_system_app(pkg: &str) -> bool {
-    const PREFIXES: [&str; 6] = ["com.android.", "org.lineageos.", "android.", "com.google.android.", "org.codeaurora.", "com.qualcomm."];
-    PREFIXES.iter().any(|p| pkg.starts_with(p))
+    const PREFIXES: [&str; 5] = ["com.android.", "org.lineageos.", "android.", "org.codeaurora.", "com.qualcomm."];
+    // Google's apps are not in the image: someone installed them (YouTube
+    // from Aurora Store), so they belong on the home. Only the services under
+    // them are nothing to open. Chrome has a name like Android's own
+    const SERVICES: [&str; 2] = ["com.google.android.gms", "com.google.android.gsf"];
+    SERVICES.contains(&pkg) || (pkg != "com.android.chrome" && PREFIXES.iter().any(|p| pkg.starts_with(p)))
+}
+
+fn android_apps_dir() -> Option<PathBuf> {
+    Some(Path::new(&std::env::var_os("HOME")?).join(".local/share/applications"))
+}
+
+/// Changes when an Android app is installed, updated or removed, whoever did it
+pub fn android_apps_stamp() -> Option<std::time::SystemTime> {
+    fs::metadata(android_apps_dir()?).ok()?.modified().ok()
 }
 
 pub fn android_apps() -> Vec<(String, String, Option<PathBuf>)> {
     let mut out = Vec::new();
-    let Some(home) = std::env::var_os("HOME") else { return out };
-    let dir = Path::new(&home).join(".local/share/applications");
+    let Some(dir) = android_apps_dir() else { return out };
     if let Ok(it) = fs::read_dir(dir) {
         for e in it.flatten() {
             let fname = e.file_name().to_string_lossy().to_string();
@@ -1715,6 +1727,16 @@ pub fn timezone() -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn android_apps_someone_installed() {
+        for p in ["com.android.settings", "org.lineageos.eleven", "com.google.android.gms"] {
+            assert!(is_android_system_app(p), "{p}");
+        }
+        for p in ["com.aurora.store", "com.google.android.youtube", "com.android.chrome"] {
+            assert!(!is_android_system_app(p), "{p}");
+        }
+    }
+
     #[test]
     fn tablet_words() {
         TABLET.store(true, std::sync::atomic::Ordering::Relaxed);
