@@ -19,8 +19,12 @@ Write only to `boot` and `userdata`: never to `aboot`, `sbl1`, `rpm`,
 
 1. Unlock the bootloader with Mi Unlock.
 2. Get `lk2nd.img` for msm8952 (it covers MSM8917) from the lk2nd releases.
-3. Start fastboot: with the phone off, hold Volume Down + Power.
-4. Write lk2nd, start its fastboot, write Cheip OS:
+3. Get `xiaomi-rolex.img`. Until there is an official image for this phone,
+   [Rolex_cheip_build](https://github.com/Ydnerr/Rolex_cheip_build) makes one
+   from this source on GitHub Actions. It is an **unofficial build**, by the
+   porter and not by Cheip Studio, and its kernel has the Wi-Fi fix.
+4. Start fastboot: with the phone off, hold Volume Down + Power.
+5. Write lk2nd, start its fastboot, write Cheip OS:
 
    ```
    fastboot flash boot lk2nd.img
