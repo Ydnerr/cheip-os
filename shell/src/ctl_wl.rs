@@ -457,7 +457,9 @@ fn on_event(ui: &AppWindow, ev: ToUi) {
                     .or_else(|| if lower.is_empty() { PRELOAD.lock().ok().and_then(|mut p| p.take()).map(|a| a.to_string()) } else { None })
                     .or_else(|| w.pending.clone().filter(|p| lower.is_empty() || !p.contains('.') || lower.contains(&p.to_lowercase())));
                 if let Some(app) = app {
-                    if !w.windows.contains_key(&app) {
+                    // an Android app comes back in a new window after another
+                    // screen of Android covered it: that one from now on
+                    if !w.windows.contains_key(&app) || lower.starts_with("waydroid.") {
                         w.windows.insert(app.clone(), id);
                     }
                     if w.pending.as_deref() == Some(app.as_str()) {
