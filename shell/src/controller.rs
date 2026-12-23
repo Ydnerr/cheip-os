@@ -898,6 +898,10 @@ pub fn on_key(k: crate::keys::Key) {
                 g.invoke_open_app(target.into(), w.width / 2.0 - 28.0, w.height / 2.0 - 28.0, 56.0);
                 return;
             }
+            // an impatient second press still means "wake up"
+            if !s.screen_off && crate::ctl_sleep::waking() {
+                return;
+            }
             s.screen_off = !s.screen_off;
             if !s.screen_off {
                 crate::keys::touch_activity();

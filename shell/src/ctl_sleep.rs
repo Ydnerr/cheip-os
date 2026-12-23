@@ -12,7 +12,7 @@ use crate::*;
 use slint::ComponentHandle;
 use std::cell::Cell;
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
 
 const HELPER: &str = "/usr/libexec/cheip/cheip-sleep";
@@ -34,6 +34,15 @@ const MAX_SECS: i64 = 3600;
 static ASLEEP: AtomicBool = AtomicBool::new(false);
 /// The helper came back: count the quiet time again from now
 static CAME_BACK: AtomicBool = AtomicBool::new(false);
+/// When it came back (ms)
+static BACK_AT: AtomicU64 = AtomicU64::new(0);
+
+/// Out of sleep, but the screen may not show anything yet: some panels and
+/// touch drivers take seconds to come back
+pub fn waking() -> bool {
+    let back = BACK_AT.load(Ordering::Relaxed);
+    ASLEEP.load(Ordering::SeqCst) || back > 0 && crate::keys::mono_ms() - back < 2000
+}
 
 /// Something of the shell's that sleep would stop
 fn busy(ui: &AppWindow, st: &Shared) -> bool {
@@ -100,6 +109,7 @@ pub fn timer(ui: &AppWindow, st: &Shared) -> slint::Timer {
         ASLEEP.store(true, Ordering::SeqCst);
         std::thread::spawn(move || {
             crate::system::helper(&["sleep", &secs.to_string()]);
+            BACK_AT.store(crate::keys::mono_ms(), Ordering::Relaxed);
             CAME_BACK.store(true, Ordering::SeqCst);
             ASLEEP.store(false, Ordering::SeqCst);
         });
