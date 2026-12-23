@@ -4316,7 +4316,7 @@ pub fn wire(ui: &AppWindow, store: Store, now: NaiveDateTime, live: bool) -> Sha
         if s.store.data.prefs.get("noanim").map(|v| v == "1").unwrap_or(false) {
             set_lite_pref(ui, true);
         }
-        ui.global::<Style>().set_labels(s.store.data.prefs.get("labels").map(|v| v == "1").unwrap_or(false));
+        ui.global::<Style>().set_labels(s.store.data.prefs.get("labels").is_none_or(|v| v == "1"));
         // Battery Saver as the system left it (it survives a reboot)
         let saver = s.live && sys::saver_on();
         drop(s);
