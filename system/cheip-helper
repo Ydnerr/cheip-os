@@ -332,9 +332,10 @@ case "${1:-}" in
 						a=${pair%%:*}; c=${pair#*:}
 						mountpoint -q "$W/media/0/$a" && continue
 						mkdir -p "$H/$c" "$W/media/0/$a"
-						# what Android already had there comes along once
+						# what Android already had there comes along once. The
+						# folder stays the user's: cp -a brings Android's owner
 						cp -an "$W/media/0/$a/." "$H/$c/" 2>/dev/null
-						chgrp 1023 "$H/$c" && chmod 2775 "$H/$c"
+						chown "$(stat -c %u "$H"):1023" "$H/$c" && chmod 2775 "$H/$c"
 						mount --bind "$H/$c" "$W/media/0/$a"
 					done
 				fi
