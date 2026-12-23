@@ -57,3 +57,16 @@ export PKG_CONFIG_LIBDIR=$SYSROOT/usr/lib/pkgconfig:$SYSROOT/usr/share/pkgconfig
 # skia-bindings: the wrappers already carry target and sysroot
 export SDKTARGETSYSROOT=$SYSROOT
 export BINDGEN_EXTRA_CLANG_ARGS="--target=$T --sysroot=$SYSROOT"
+# skia-bindings takes a -linux-musl target for a build on Alpine itself, and
+# adds the C++ headers of the g++ it finds: here the host's, which are for
+# glibc and clash with the sysroot's ("unknown type name
+# '_GLIBCXX_TIME_BITS64_ABI_TAG'"). Of a version that the host does not have
+# there are none to add
+mkdir -p /tmp/gxx-$CHEIP_ARCH
+cat > /tmp/gxx-$CHEIP_ARCH/g++ <<'EOF'
+#!/bin/sh
+[ "$*" != -dumpversion ] || { echo sysroot; exit; }
+exec /usr/bin/g++ "$@"
+EOF
+chmod +x /tmp/gxx-$CHEIP_ARCH/g++
+export PATH=/tmp/gxx-$CHEIP_ARCH:$PATH

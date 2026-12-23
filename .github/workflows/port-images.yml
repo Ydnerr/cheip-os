@@ -40,7 +40,7 @@ jobs:
     timeout-minutes: 180
     env:
       CHEIP_ARCH: aarch64
-      CHEIP_FEATURES: device
+      CHEIP_FEATURES: device-skia
     steps:
       - uses: actions/checkout@v4
       - name: Version
@@ -57,7 +57,7 @@ jobs:
           # fresh caches after the Ubuntu 26.04 runs left broken ones (10/12)
           prefix-key: v2-u2404
           workspaces: shell
-          shared-key: aarch64-release
+          shared-key: aarch64-skia
       - name: Build
         env:
           TG_API_ID: ${{ secrets.TG_API_ID }}
