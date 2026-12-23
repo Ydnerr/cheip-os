@@ -127,6 +127,9 @@ pub struct LibInputHandler<'a> {
     /// Fixed-capacity to avoid heap allocation — touchscreens rarely report
     /// more than 5 simultaneous contacts.
     last_touch_positions: [(i32, Option<LogicalPosition>); 5],
+    /// Cheip OS: touch slots (one bit each) of fingers past the edge of the
+    /// panel, which the window does not get until they lift
+    off_panel: u32,
     window: &'a RefCell<Option<Rc<FullscreenWindowAdapter>>>,
     keystate: Option<xkb::State>,
     libinput_event_hook: &'a Option<Box<dyn Fn(&::input::Event) -> bool>>,
@@ -150,6 +153,7 @@ impl<'a> LibInputHandler<'a> {
             token: Default::default(),
             mouse_pos: None,
             last_touch_positions: Default::default(),
+            off_panel: 0,
             window,
             keystate: Default::default(),
             libinput_event_hook,
@@ -365,69 +369,107 @@ impl<'a> calloop::EventSource for LibInputHandler<'a> {
                         // Cheip OS: the touch panel stays portrait, the window turns
                         let rot = crate::display::runtime_rotation().unwrap_or_default();
                         let (pw, ph) = portrait(rot, screen_size.width, screen_size.height);
-                        let (tx, ty) = rot.screen_to_window(
+                        let (px, py) = (
                             touch_down_event.x_transformed(pw as u32) as f32,
                             touch_down_event.y_transformed(ph as u32) as f32,
-                            pw,
-                            ph,
                         );
-                        let pos = LogicalPosition::new(tx, ty);
                         let slot = touch_down_event.slot().unwrap_or(0) as i32;
-                        touch_hook(0, slot, tx, ty, touch_down_event.time());
-                        set_touch_pos(&mut self.last_touch_positions, slot, pos);
-                        window.dispatch_event(WindowEvent::internal(InternalEvent::Touch {
-                            id: slot,
-                            position: logical_point_from_api(pos),
-                            phase: i_slint_core::input::TouchPhase::Started,
-                            event_time: Some(input_timestamp(touch_down_event.time_usec())),
-                            history: Default::default(),
-                        }));
+                        let bit = slot_bit(slot);
+                        if bit != 0 && off_panel(px, py, pw, ph) {
+                            // Cheip OS: a touch key below the screen, not a touch on it
+                            self.off_panel |= bit;
+                        } else {
+                            self.off_panel &= !bit;
+                            let (tx, ty) = rot.screen_to_window(px, py, pw, ph);
+                            let pos = LogicalPosition::new(tx, ty);
+                            touch_hook(0, slot, tx, ty, touch_down_event.time());
+                            set_touch_pos(&mut self.last_touch_positions, slot, pos);
+                            window.dispatch_event(WindowEvent::internal(InternalEvent::Touch {
+                                id: slot,
+                                position: logical_point_from_api(pos),
+                                phase: i_slint_core::input::TouchPhase::Started,
+                                event_time: Some(input_timestamp(touch_down_event.time_usec())),
+                                history: Default::default(),
+                            }));
+                        }
                     }
                     input::event::TouchEvent::Up(touch_up_event) => {
                         let slot = touch_up_event.slot().unwrap_or(0) as i32;
-                        let pos = take_touch_pos(&mut self.last_touch_positions, slot);
-                        touch_hook(2, slot, pos.x, pos.y, touch_up_event.time());
-                        window.dispatch_event(WindowEvent::internal(InternalEvent::Touch {
-                            id: slot,
-                            position: logical_point_from_api(pos),
-                            phase: i_slint_core::input::TouchPhase::Ended,
-                            event_time: Some(input_timestamp(touch_up_event.time_usec())),
-                            history: Default::default(),
-                        }));
+                        let bit = slot_bit(slot);
+                        if self.off_panel & bit != 0 {
+                            // Cheip OS: a touch key let go, the window never had it
+                            self.off_panel &= !bit;
+                        } else {
+                            let pos = take_touch_pos(&mut self.last_touch_positions, slot);
+                            touch_hook(2, slot, pos.x, pos.y, touch_up_event.time());
+                            window.dispatch_event(WindowEvent::internal(InternalEvent::Touch {
+                                id: slot,
+                                position: logical_point_from_api(pos),
+                                phase: i_slint_core::input::TouchPhase::Ended,
+                                event_time: Some(input_timestamp(touch_up_event.time_usec())),
+                                history: Default::default(),
+                            }));
+                        }
                     }
                     input::event::TouchEvent::Motion(touch_motion_event) => {
                         // Cheip OS: the touch panel stays portrait, the window turns
                         let rot = crate::display::runtime_rotation().unwrap_or_default();
                         let (pw, ph) = portrait(rot, screen_size.width, screen_size.height);
-                        let (tx, ty) = rot.screen_to_window(
+                        let (px, py) = (
                             touch_motion_event.x_transformed(pw as u32) as f32,
                             touch_motion_event.y_transformed(ph as u32) as f32,
-                            pw,
-                            ph,
                         );
-                        let pos = LogicalPosition::new(tx, ty);
                         let slot = touch_motion_event.slot().unwrap_or(0) as i32;
-                        touch_hook(1, slot, tx, ty, touch_motion_event.time());
-                        set_touch_pos(&mut self.last_touch_positions, slot, pos);
-                        window.dispatch_event(WindowEvent::internal(InternalEvent::Touch {
-                            id: slot,
-                            position: logical_point_from_api(pos),
-                            phase: i_slint_core::input::TouchPhase::Moved,
-                            event_time: Some(input_timestamp(touch_motion_event.time_usec())),
-                            history: Default::default(),
-                        }));
+                        let bit = slot_bit(slot);
+                        if self.off_panel & bit != 0 {
+                            // Cheip OS: a touch key held, nothing to move
+                        } else if bit != 0 && off_panel(px, py, pw, ph) {
+                            // Cheip OS: from the screen's last row onto a touch key
+                            // below it (the controller can report a key press there
+                            // first). The touch ends far outside the window: what it
+                            // pressed is let go without a click, and nothing moved
+                            // under the finger, so no list scrolls
+                            self.off_panel |= bit;
+                            take_touch_pos(&mut self.last_touch_positions, slot);
+                            let away = LogicalPosition::new(-10000., -10000.);
+                            touch_hook(2, slot, away.x, away.y, touch_motion_event.time());
+                            window.dispatch_event(WindowEvent::internal(InternalEvent::Touch {
+                                id: slot,
+                                position: logical_point_from_api(away),
+                                phase: i_slint_core::input::TouchPhase::Cancelled,
+                                event_time: Some(input_timestamp(touch_motion_event.time_usec())),
+                                history: Default::default(),
+                            }));
+                        } else {
+                            let (tx, ty) = rot.screen_to_window(px, py, pw, ph);
+                            let pos = LogicalPosition::new(tx, ty);
+                            touch_hook(1, slot, tx, ty, touch_motion_event.time());
+                            set_touch_pos(&mut self.last_touch_positions, slot, pos);
+                            window.dispatch_event(WindowEvent::internal(InternalEvent::Touch {
+                                id: slot,
+                                position: logical_point_from_api(pos),
+                                phase: i_slint_core::input::TouchPhase::Moved,
+                                event_time: Some(input_timestamp(touch_motion_event.time_usec())),
+                                history: Default::default(),
+                            }));
+                        }
                     }
                     input::event::TouchEvent::Cancel(touch_cancel_event) => {
                         let slot = touch_cancel_event.slot().unwrap_or(0) as i32;
-                        let pos = take_touch_pos(&mut self.last_touch_positions, slot);
-                        touch_hook(2, slot, pos.x, pos.y, touch_cancel_event.time());
-                        window.dispatch_event(WindowEvent::internal(InternalEvent::Touch {
-                            id: slot,
-                            position: logical_point_from_api(pos),
-                            phase: i_slint_core::input::TouchPhase::Cancelled,
-                            event_time: Some(input_timestamp(touch_cancel_event.time_usec())),
-                            history: Default::default(),
-                        }));
+                        let bit = slot_bit(slot);
+                        if self.off_panel & bit != 0 {
+                            self.off_panel &= !bit;
+                        } else {
+                            let pos = take_touch_pos(&mut self.last_touch_positions, slot);
+                            touch_hook(2, slot, pos.x, pos.y, touch_cancel_event.time());
+                            window.dispatch_event(WindowEvent::internal(InternalEvent::Touch {
+                                id: slot,
+                                position: logical_point_from_api(pos),
+                                phase: i_slint_core::input::TouchPhase::Cancelled,
+                                event_time: Some(input_timestamp(touch_cancel_event.time_usec())),
+                                history: Default::default(),
+                            }));
+                        }
                     }
                     // Cheip OS: every finger of this moment has been told
                     input::event::TouchEvent::Frame(f) => touch_hook(3, 0, 0., 0., f.time()),
@@ -578,6 +620,21 @@ mod scroll_tests {
         };
         assert_eq!(actual, position);
     }
+}
+
+/// Cheip OS: a finger this far past the edge of the panel is not on the
+/// screen. Some touch controllers report the touch keys below the screen as
+/// touches there (Redmi 4A: y 2000 on a panel 1280 tall); kept inside the
+/// window, a key pressed whatever was on its last row. A finger right on the
+/// edge can read a little past it and stays a touch (2% of slack).
+fn off_panel(x: f32, y: f32, w: f32, h: f32) -> bool {
+    let (mx, my) = (w * 0.02, h * 0.02);
+    x < -mx || y < -my || x > w + mx || y > h + my
+}
+
+/// One bit per touch slot, none past slot 31
+fn slot_bit(slot: i32) -> u32 {
+    u32::try_from(slot).ok().and_then(|s| 1u32.checked_shl(s)).unwrap_or(0)
 }
 
 /// The unrotated (portrait) screen size from the rotated window size
