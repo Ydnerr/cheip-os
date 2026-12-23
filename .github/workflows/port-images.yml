@@ -178,7 +178,9 @@ jobs:
               pmbootstrap -y install --zap --password "$PMOS_PASSWORD" $ADD || { tail -n 150 "$WORK/log.txt"; exit 1; }
               EXP=$(mktemp -d)
               pmbootstrap export "$EXP"
-              cp -L "$EXP/boot.img" "out/boot.img"
+              # phones that start through lk2nd have no boot.img: the kernel is in
+              # the system image, and their boot partition gets lk2nd
+              cp -L "$EXP/boot.img" "out/boot.img" || cp -L "$EXP/lk2nd.img" "out/boot.img"
               cp -L "$EXP/$PMDEV.img" "out/$DEV.img"
               ;;
           esac
