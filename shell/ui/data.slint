@@ -111,6 +111,12 @@ export global Sys {
     callback standby-pick(string);
     // System navigation: true = Back/Home/Recents buttons, false = gestures
     in-out property <bool> nav-buttons: false;
+    // System navigation with the phone's own Home and Back keys (nav_buttons
+    // 2): nothing for it on the screen, no gesture bar either. Only where
+    // such keys were found when the shell started (has-nav-keys), gestures
+    // otherwise
+    in-out property <bool> nav-keys: false;
+    in-out property <bool> has-nav-keys: false;
     // Home widget: which tiles it shows (Settings > Wallpaper & style)
     in-out property <bool> w-show: false;
     // the big home widget: clock and up to three things chosen

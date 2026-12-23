@@ -150,6 +150,9 @@ export component AppWindow inherits Window {
     property <bool> web-full: Shell.app-open && Shell.wl-app && Shell.app-id == "browser" && WebG.full;
     property <length> side-w: root.land && root.height < 600px && Sys.nav-buttons && root.unlocked && !root.kb-open ? 48px : 0px;
     property <length> nav-h: Sys.nav-buttons && root.side-w == 0px ? 40px : 0px;
+    // navigation on the phone's own keys (Settings > System navigation): no
+    // gesture bar and no edge swipes, the whole screen for the apps
+    property <bool> hw-nav: Sys.nav-keys && Sys.has-nav-keys;
     // Space at the bottom taken by the keyboard or the navigation buttons
     property <length> bottom-h: root.kb-open ? root.kb-h + (root.unlocked ? root.nav-h : 0px) : (root.unlocked ? root.nav-h : 0px);
 
@@ -481,13 +484,13 @@ export component AppWindow inherits Window {
     }
 
     // Gesture mode: swipe in from the left or right edge = back
-    if root.unlocked && !root.kb-open && !Sys.nav-buttons: TouchArea {
+    if root.unlocked && !root.kb-open && !Sys.nav-buttons && !root.hw-nav: TouchArea {
         x: 0; width: 18px; y: 60px; height: root.height - 120px;
         pointer-event(ev) => {
             if (ev.kind == PointerEventKind.up && self.mouse-x - self.pressed-x > 70px) { rotwrap.go-back(); }
         }
     }
-    if root.unlocked && !root.kb-open && !Sys.nav-buttons: TouchArea {
+    if root.unlocked && !root.kb-open && !Sys.nav-buttons && !root.hw-nav: TouchArea {
         x: root.width - 18px; width: 18px; y: 60px; height: root.height - 120px;
         pointer-event(ev) => {
             if (ev.kind == PointerEventKind.up && self.pressed-x - self.mouse-x > 70px) { rotwrap.go-back(); }
@@ -496,7 +499,7 @@ export component AppWindow inherits Window {
 
     // Gesture navigation (chosen in Settings): short swipe up = home, long = recents.
     // Lite: the app does not follow the finger, the gesture is judged on release
-    if root.unlocked && !Sys.nav-buttons: gbar := Rectangle {
+    if root.unlocked && !Sys.nav-buttons && !root.hw-nav: gbar := Rectangle {
         // a turned phone is only 360 px tall: a slightly taller strip than
         // upright and a shorter swipe for the recent apps (170 px was half
         // the screen). Not more: at 84 px it took every scroll that began in

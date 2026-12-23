@@ -867,13 +867,22 @@ fn build(ui: &AppWindow, st: &State, page: &str) -> (String, Vec<SRow>) {
             }
             ("System".into(), v)
         }
-        "gestures" => ("Gestures".into(), vec![
-            h("System navigation"),
-            radio("navbtn:1", "3-button navigation", ui.global::<Sys>().get_nav_buttons()),
-            radio("navbtn:0", "Gesture navigation", !ui.global::<Sys>().get_nav_buttons()),
-            h("Quick actions"),
-            val("opt:powerapp", "Press power twice", &if opt(st, "powerapp") == "Off" { "Off".to_string() } else { trf("Opens: %1", &[&tr(&opt(st, "powerapp"))]) }),
-        ]),
+        "gestures" => {
+            let y = ui.global::<Sys>();
+            let keys = y.get_nav_keys() && y.get_has_nav_keys();
+            let mut v = vec![
+                h("System navigation"),
+                radio("navbtn:1", "3-button navigation", y.get_nav_buttons()),
+                radio("navbtn:0", "Gesture navigation", !y.get_nav_buttons() && !keys),
+            ];
+            // the phone's own Home and Back keys, where it has them
+            if y.get_has_nav_keys() {
+                v.push(radio("navbtn:2", "Hardware keys", keys));
+            }
+            v.push(h("Quick actions"));
+            v.push(val("opt:powerapp", "Press power twice", &if opt(st, "powerapp") == "Off" { "Off".to_string() } else { trf("Opens: %1", &[&tr(&opt(st, "powerapp"))]) }));
+            ("Gestures".into(), v)
+        }
         "datetime" => {
             let auto = pb(st, "autotime", true);
             let now = chrono::Local::now();
@@ -1126,7 +1135,7 @@ const CUSTOM_INDEX: [(&str, &str, &str); 10] = [
     ("android", "Android apps", "waydroid android apk"),
     ("update", "System update", "ota version update upgrade"),
     ("style", "Wallpaper & home", "labels names widget home theme dark light colors colour icons wallpaper grid background"),
-    ("display", "Display & touch", "brightness adaptive screen timeout navigation buttons gestures sleep rotate rotation night frame rate fps refresh hz smooth"),
+    ("display", "Display & touch", "brightness adaptive screen timeout navigation buttons gestures hardware keys sleep rotate rotation night frame rate fps refresh hz smooth"),
     ("datetime", "Date & time", "clock time zone date hour"),
     ("keyboard", "Keyboard", "typing vibration popup keys input"),
 ];

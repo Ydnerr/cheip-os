@@ -29,6 +29,15 @@ static POWER_HELD: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::
 /// Seconds since the epoch of the last touch or key (screen timeout)
 pub static LAST_ACTIVITY: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
+/// Home and Back keys found when the shell started (Galaxy S4: Home pressed,
+/// Back touched, on two devices; the touch keys below a Redmi 4A's screen):
+/// navigation can then leave the screen
+static NAV_KEYS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn has_nav_keys() -> bool {
+    NAV_KEYS.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 /// Seconds since the shell started, on a monotonic clock: setting the date or
 /// time must not look like hours of inactivity and turn the screen off
 pub fn mono_secs() -> u64 {
@@ -48,9 +57,15 @@ pub fn touch_activity() {
 
 #[cfg(feature = "native")]
 pub fn listen<F: Fn(Key) + Send + Sync + Clone + 'static>(on_key: F) {
-    use crate::evdev_lite::{enumerate, EV_KEY, KEY_APPSELECT, KEY_BACK, KEY_HOME, KEY_HOMEPAGE, KEY_MENU, KEY_POWER, KEY_VOLUMEDOWN, KEY_VOLUMEUP};
+    use crate::evdev_lite::{enumerate, EV_KEY, KEY_A, KEY_APPSELECT, KEY_BACK, KEY_HOME, KEY_HOMEPAGE, KEY_MENU, KEY_POWER, KEY_VOLUMEDOWN, KEY_VOLUMEUP};
     touch_activity();
+    let (mut home, mut back) = (false, false);
     for mut dev in enumerate() {
+        // a keyboard's Home is a text key, not the phone's
+        if !dev.has_key(KEY_A) {
+            home |= dev.has_key(KEY_HOME) || dev.has_key(KEY_HOMEPAGE);
+            back |= dev.has_key(KEY_BACK);
+        }
         if !(dev.has_key(KEY_VOLUMEUP) || dev.has_key(KEY_VOLUMEDOWN) || dev.has_key(KEY_POWER) || dev.has_key(KEY_HOME) || dev.has_key(KEY_HOMEPAGE) || dev.has_key(KEY_BACK) || dev.has_key(KEY_MENU) || dev.has_key(KEY_APPSELECT)) {
             // Touchscreen and the rest: only note that the user is there
             let _ = std::thread::Builder::new().name("touch-watch".into()).spawn(move || loop {
@@ -131,6 +146,7 @@ pub fn listen<F: Fn(Key) + Send + Sync + Clone + 'static>(on_key: F) {
             }
         });
     }
+    NAV_KEYS.store(home && back, std::sync::atomic::Ordering::Relaxed);
 }
 
 #[cfg(not(feature = "native"))]

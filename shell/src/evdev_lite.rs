@@ -13,6 +13,7 @@ pub const FF_RUMBLE: u16 = 0x50;
 pub const KEY_VOLUMEDOWN: u16 = 114;
 pub const KEY_VOLUMEUP: u16 = 115;
 pub const KEY_POWER: u16 = 116;
+pub const KEY_A: u16 = 30;
 pub const KEY_HOME: u16 = 102;
 /// Home key of older Samsung tablets (Galaxy Tab 3 sec_key)
 pub const KEY_HOMEPAGE: u16 = 172;

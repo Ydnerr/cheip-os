@@ -2764,7 +2764,11 @@ fn set_pref_ui(ui: &AppWindow, k: &str, v: i32) {
         "saver_auto" => s.set_saver_auto(v),
         "standby_clean" => s.set_standby_clean(v != 0),
         "low_warn" => s.set_low_warn(v),
-        "nav_buttons" => s.set_nav_buttons(v != 0),
+        // 1 the three buttons, 2 the phone's own keys, 0 gestures
+        "nav_buttons" => {
+            s.set_nav_buttons(v != 0 && v != 2);
+            s.set_nav_keys(v == 2);
+        }
         "w_show" => s.set_w_show(v != 0),
         // the widgets' look, saved as whole percents
         "hero_alpha" => s.set_hero_alpha(v.clamp(0, 100) as f32 / 100.0),

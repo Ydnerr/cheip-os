@@ -1129,6 +1129,20 @@ fn main() {
         ctx.advance(900);
         ctx.shot("chrome-switcher");
         shell.set_screen(ScreenId::Home);
+        // the phone's own Home and Back keys chosen: nothing on the screen
+        let y = ui.global::<Sys>();
+        y.set_has_nav_keys(true);
+        y.set_nav_buttons(false);
+        y.set_nav_keys(true);
+        ctx.advance(600);
+        ctx.shot("chrome-home-keys");
+        open("settings");
+        ctx.advance(700);
+        set.invoke_open_page("gestures".into());
+        ctx.advance(500);
+        ctx.shot("chrome-settings-keys");
+        shell.invoke_close_app();
+        ctx.advance(600);
         return;
     }
     // CHEIP_ALLAPPS: every system app's first screen (with CHEIP_W/CHEIP_H for
