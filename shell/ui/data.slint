@@ -848,7 +848,14 @@ export global Audio {
     in property <float> progress: 0;
     in property <string> pos: "";
     in property <string> dur: "";
+    // how long it is in seconds, 0 when nobody knows
+    in property <int> secs: 0;
     in property <string> source: "";
+    // the app to open for it: "music", "radio", or the app that plays (ctl_mpris)
+    in property <string> app: "music";
+    // the shell's own player, which Music and Radio have their bar and full screen for
+    in property <bool> own: true;
+    in property <bool> can-seek: true;
     in-out property <bool> full: false;
     callback toggle();
     callback next();

@@ -83,6 +83,30 @@ pub mod ctl_weather;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod ctl_remote;
 pub mod ctl_audio;
+#[cfg(feature = "native")]
+pub mod ctl_mpris;
+/// Web demo: no other apps, the player card is always the shell's own
+#[cfg(not(feature = "native"))]
+pub mod ctl_mpris {
+    use crate::AppWindow;
+    pub fn start() {}
+    pub fn refresh(_ui: &AppWindow) {}
+    pub fn own_started() {}
+    pub fn tick(_ui: &AppWindow) -> bool {
+        false
+    }
+    pub fn toggle(_ui: &AppWindow) -> bool {
+        false
+    }
+    pub fn next(_ui: &AppWindow, _step: i32) -> bool {
+        false
+    }
+    pub fn seek(_ui: &AppWindow, _f: f32) -> bool {
+        false
+    }
+}
+#[cfg(feature = "native")]
+pub mod mpris;
 pub mod sensorproxy;
 pub mod system;
 pub mod update;

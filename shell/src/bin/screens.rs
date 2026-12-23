@@ -317,6 +317,90 @@ fn main() {
         ctx.shot("detoxpick-end");
         return;
     }
+    // CHEIP_ONLY=playing: the music of another app on the lock screen, in the
+    // status bar and in the shade, its line dragged; then Music and Radio
+    if std::env::var("CHEIP_ONLY").map(|v| v == "playing").unwrap_or(false) {
+        let audio = ui.global::<Audio>();
+        let cover = || {
+            let mut buf = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::new(160, 160);
+            for (i, px) in buf.make_mut_slice().iter_mut().enumerate() {
+                let (x, y) = ((i % 160) as u8, (i / 160) as u8);
+                *px = slint::Rgba8Pixel { r: 230 - y, g: 90 + x / 2, b: 60 + y, a: 255 };
+            }
+            audio.set_art(slint::Image::from_rgba8(buf));
+            audio.set_has_art(true);
+        };
+        cheip_shell::ctl_mpris::preview(&ui, true);
+        cover();
+        ctx.advance(1500);
+        ctx.shot("playing-lock");
+        // a finger takes the line from a fifth of the song to four fifths (360 x 640 upright,
+        // or sideways, where the card is on the right half)
+        let sz = ui.window().size().to_logical(ui.window().scale_factor());
+        let (x, y, w) = if sz.width > sz.height { (sz.width / 2.0 + 16.0, 48.0, sz.width / 2.0 - 32.0) } else { (16.0, 322.0, sz.width - 32.0) };
+        let at = |part: f32| slint::LogicalPosition::new(x + 64.0 + (w - 128.0) * part, y + 114.0);
+        let button = slint::platform::PointerEventButton::Left;
+        ui.window().dispatch_event(WindowEvent::PointerPressed { position: at(0.2), button });
+        for k in 1..=10 {
+            ctx.advance(16);
+            ui.window().dispatch_event(WindowEvent::PointerMoved { position: at(0.2 + 0.06 * k as f32) });
+        }
+        ctx.advance(50);
+        ctx.shot("playing-dragged");
+        ui.window().dispatch_event(WindowEvent::PointerReleased { position: at(0.8), button });
+        ctx.advance(100);
+        assert!((audio.get_progress() - 0.8).abs() < 0.02, "the line was let go at 80%, the song is at {}", audio.get_progress());
+        // fingers that only nearly hit a button of the card, and one that hits none: the
+        // music obeys, and the phone stays locked
+        let did = std::rc::Rc::new(std::cell::RefCell::new(String::new()));
+        let note = |c: char| {
+            let did = did.clone();
+            move || did.borrow_mut().push(c)
+        };
+        audio.on_prev(note('<'));
+        audio.on_toggle(note('='));
+        audio.on_next(note('>'));
+        for (from_the_right, down) in [(4.0, 76.0), (30.0, 53.0), (80.0, 97.0), (165.0, 90.0), (180.0, 76.0)] {
+            let at = |slip: f32| slint::LogicalPosition::new(x + w - from_the_right + slip, y + down - slip);
+            ui.window().dispatch_event(WindowEvent::PointerPressed { position: at(0.0), button });
+            ctx.advance(60);
+            ui.window().dispatch_event(WindowEvent::PointerMoved { position: at(2.0) });
+            ui.window().dispatch_event(WindowEvent::PointerReleased { position: at(2.0), button });
+            ctx.advance(60);
+        }
+        assert_eq!(did.borrow().as_str(), ">>=<", "what the taps on the lock screen did");
+        assert!(shell.get_screen() == cheip_shell::ScreenId::Lock, "a tap beside the buttons unlocked the phone");
+        shell.invoke_unlock();
+        cheip_shell::ctl_mpris::preview(&ui, false);
+        cover();
+        ctx.advance(900);
+        shell.set_controls_open(true);
+        ctx.advance(900);
+        ctx.shot("playing-shade-paused");
+        shell.set_controls_open(false);
+        cheip_shell::ctl_mpris::preview(&ui, true);
+        ctx.advance(700);
+        ctx.shot("playing-home");
+        open("files");
+        ctx.advance(900);
+        ctx.shot("playing-over-an-app");
+        // the shell's own player on the same card: a song, then the radio
+        if let Ok(mut o) = cheip_shell::controller::OPTIONAL_ON.lock() {
+            o.extend(["music".to_string(), "radio".to_string()]);
+        }
+        cheip_shell::ctl_audio::preview(&ui);
+        open("music");
+        ctx.advance(900);
+        ctx.shot("playing-own-music");
+        shell.set_controls_open(true);
+        ctx.advance(900);
+        ctx.shot("playing-own-shade");
+        audio.set_live(true);
+        audio.set_source("Radio".into());
+        ctx.advance(100);
+        ctx.shot("playing-own-radio");
+        return;
+    }
     // CHEIP_ONLY=share: the share menu over the browser
     if std::env::var("CHEIP_ONLY").map(|v| v == "share").unwrap_or(false) {
         ctx.advance(1500);

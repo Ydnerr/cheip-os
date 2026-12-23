@@ -3767,11 +3767,14 @@ pub fn wire(ui: &AppWindow, store: Store, now: NaiveDateTime, live: bool) -> Sha
         }
     }));
     shell.on_widget_open(with!(ui, st, |ui, s, kind| {
+        // the app whose music the widget shows
+        let playing = ui.global::<crate::Audio>();
+        let playing = if playing.get_active() { playing.get_app() } else { "music".into() };
         let (app, page) = match kind.as_str() {
             "ram" | "disk" => ("settings", "storage"),
             "bat" => ("settings", "battery"),
             "weather" => ("weather", ""),
-            "music" => ("music", ""),
+            "music" => (playing.as_str(), ""),
             "calendar" => ("calendar", ""),
             "alarm" => ("clock", ""),
             _ => ("notes", ""),

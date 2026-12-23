@@ -52,7 +52,7 @@ fn busy(ui: &AppWindow, st: &Shared) -> bool {
         // guiding with the screen off still needs the GPS and the voice;
         // music, radio and Novagram calls play with the screen off too
         || ui.global::<Maps>().get_navigating()
-        || ui.global::<Audio>().get_active()
+        || ui.global::<Audio>().get_active() && (ui.global::<Audio>().get_own() || ui.global::<Audio>().get_playing())
         || ui.global::<Nova>().get_call_on()
         || ui.global::<Nova>().get_call_incoming()
 }
