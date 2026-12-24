@@ -638,8 +638,8 @@ export global ShareG {
     in-out property <bool> open: false;
     in property <string> title: "";
     in property <string> text: "";
-    // files, for a Bluetooth device
-    in property <bool> files: false;
+    // what the menu asks, when it is not where to share a text
+    in property <string> heading: "";
     in property <[AppEntry]> targets;
     // what to share: a title (subject of a mail) and the text or link
     callback share(string, string);

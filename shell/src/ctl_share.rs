@@ -1,17 +1,21 @@
 //! The share menu, as on Android: a link or a text goes to Messages,
 //! Novagram, Mail or a chat app installed in Android (WhatsApp, Signal,
-//! Telegram...), or is copied. Files go to a paired Bluetooth device.
+//! Telegram...), or is copied. Files go to a paired Bluetooth device, and
+//! the same menu asks about the ones that come from there.
 
-use slint::{ComponentHandle, ModelRc, VecModel};
+use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
 use crate::controller::{self, Shared};
 use crate::i18n::{tr, trf};
 use crate::{AppEntry, AppWindow, Icons, MailG, Msg, ShareG, Shell, Sys};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{mpsc, Mutex, Once};
+use std::time::Duration;
 
 /// The files the menu is open for
 static FILES: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
+/// Who waits for a yes or a no: the menu is open for a file that wants in
+static ANSWER: Mutex<Option<mpsc::Sender<bool>>> = Mutex::new(None);
 
 /// Android apps that take a shared text, in this order when installed
 const ANDROID: &[&str] = &[
@@ -41,7 +45,7 @@ pub fn share(ui: &AppWindow, title: &str, text: &str) {
     let g = ui.global::<ShareG>();
     g.set_title(title.into());
     g.set_text(text.into());
-    g.set_files(false);
+    g.set_heading("".into());
     g.set_targets(ModelRc::new(VecModel::from(targets)));
     g.set_open(true);
 }
@@ -69,17 +73,71 @@ pub fn share_files(ui: &AppWindow, files: Vec<PathBuf>) {
             if devices.is_empty() {
                 return controller::toast(&ui, "No paired device yet: Settings, Connected devices");
             }
-            let looks = controller::entries_for(&ui, &["settings".into()]).pop().unwrap_or_default();
             let glyph = ui.global::<Icons>().get_bluetooth_f();
-            let target = |d: crate::system::BtDev| AppEntry { id: format!("bt:{}", d.mac).into(), name: d.name.into(), glyph: glyph.clone(), ..looks.clone() };
-            let targets: Vec<AppEntry> = devices.into_iter().map(target).collect();
-            let g = ui.global::<ShareG>();
-            g.set_text(what.into());
-            g.set_files(true);
-            g.set_targets(ModelRc::new(VecModel::from(targets)));
-            g.set_open(true);
+            menu(&ui, tr("Send with Bluetooth"), what, devices.into_iter().map(|d| (format!("bt:{}", d.mac), d.name, glyph.clone())));
         });
     });
+}
+
+/// Opens the menu with choices of its own: id, name and icon of each
+fn menu(ui: &AppWindow, heading: String, text: String, choices: impl Iterator<Item = (String, String, SharedString)>) {
+    let looks = controller::entries_for(ui, &["settings".into()]).pop().unwrap_or_default();
+    let entry = |(id, name, glyph): (String, String, SharedString)| AppEntry { id: id.into(), name: name.into(), glyph, ..looks.clone() };
+    let g = ui.global::<ShareG>();
+    g.set_heading(heading.into());
+    g.set_text(text.into());
+    g.set_targets(ModelRc::new(VecModel::from(choices.map(entry).collect::<Vec<_>>())));
+    g.set_open(true);
+}
+
+/// Takes files from paired devices into Downloads, from the first time Bluetooth is on
+#[cfg(feature = "native")]
+pub fn receive() {
+    static ONCE: Once = Once::new();
+    ONCE.call_once(|| {
+        let Some(bus) = crate::mpris::session_bus() else { return };
+        std::thread::spawn(move || {
+            let to = crate::files::home().join("Downloads");
+            let _ = std::fs::create_dir_all(&to);
+            let said = |who: &str, file: &str, done: Option<f32>| {
+                let text = match done {
+                    None => tr("Not received"),
+                    Some(p) if p < 1.0 => file.to_string(),
+                    _ => trf("%1 is in Downloads", &[file]),
+                };
+                controller::work_notif("bt-get", "files", who, &text, done.filter(|p| *p < 1.0));
+            };
+            let end = crate::obex::receive(&bus, &to, ask, said);
+            eprintln!("bluetooth: no more files from other devices: {end:?}");
+        });
+    });
+}
+
+/// May this device send this file? Its name if it is paired and the answer is yes
+#[cfg(feature = "native")]
+fn ask(mac: &str, file: &str, size: u64) -> Option<String> {
+    let who = crate::system::bt_devices().into_iter().find(|d| d.paired && d.mac == mac)?.name;
+    let (yes, answer) = mpsc::channel();
+    *ANSWER.lock().unwrap() = Some(yes);
+    let (heading, what) = (trf("Take a file from %1?", &[&who]), format!("{file}\n{}", crate::files::human_size(size)));
+    let _ = slint::invoke_from_event_loop(move || {
+        let Some(ui) = controller::ui_handle() else { return };
+        let i = ui.global::<Icons>();
+        menu(&ui, heading, what, [("yes".into(), tr("Accept"), i.get_check()), ("no".into(), tr("Decline"), i.get_close())].into_iter());
+        if !ui.global::<Sys>().get_dnd_on() {
+            controller::alert(&ui, crate::feedback::Sound::Notification, 220);
+        }
+    });
+    // obexd waits a minute at most
+    let took = answer.recv_timeout(Duration::from_secs(50));
+    if took.is_err() {
+        let _ = slint::invoke_from_event_loop(|| {
+            if let Some(ui) = controller::ui_handle().filter(|_| ANSWER.lock().unwrap().take().is_some()) {
+                ui.global::<ShareG>().set_open(false);
+            }
+        });
+    }
+    took.unwrap_or(false).then_some(who)
 }
 
 /// Sends the files, with a notification that follows them
@@ -121,6 +179,11 @@ pub fn wire(ui: &AppWindow, _st: &Shared) {
         let text = g.get_text().to_string();
         let title = g.get_title().to_string();
         g.set_open(false);
+        // closed without a choice comes here too, with no id
+        if let Some(who) = ANSWER.lock().unwrap().take() {
+            let _ = who.send(id == "yes");
+            return;
+        }
         #[cfg(feature = "native")]
         if let Some(mac) = id.strip_prefix("bt:") {
             use slint::Model;
@@ -128,6 +191,7 @@ pub fn wire(ui: &AppWindow, _st: &Shared) {
             return send_files(mac.to_string(), to);
         }
         match id.as_str() {
+            "" => {}
             "messages" => {
                 let m = ui.global::<Msg>();
                 m.invoke_close_thread();

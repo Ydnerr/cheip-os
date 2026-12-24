@@ -14,10 +14,10 @@ export component ShareSheet inherits Rectangle {
         width: root.width; height: root.height;
         open: ShareG.open;
         sheet-height: 196px + root.rows * 100px;
-        closed => { ShareG.open = false; }
+        closed => { ShareG.pick(""); }
         Text {
             x: 24px; y: 22px; width: parent.width - 48px;
-            text: ShareG.files ? @tr("Send with Bluetooth") : @tr("Share"); color: Theme.on-surface; font-family: Theme.display; font-size: 22px; font-weight: 500;
+            text: ShareG.heading == "" ? @tr("Share") : ShareG.heading; color: Theme.on-surface; font-family: Theme.display; font-size: 22px; font-weight: 500;
         }
         // what goes out, and Copy
         Rectangle {
@@ -28,7 +28,7 @@ export component ShareSheet inherits Rectangle {
                 text: ShareG.text; vertical-alignment: center; wrap: word-wrap; overflow: elide;
                 color: Theme.on-surface; font-family: Theme.body; font-size: 14px;
             }
-            if !ShareG.files: Rectangle {
+            if ShareG.heading == "": Rectangle {
                 x: parent.width - 60px; y: 12px; width: 48px; height: 48px; border-radius: 24px;
                 background: cp.pressed ? Theme.state-pressed : transparent;
                 Icon { d: Icons.copy; size: 22px; tint: Theme.on-surface-variant; }

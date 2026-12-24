@@ -2017,6 +2017,10 @@ pub fn push_toggles(ui: &AppWindow, st: &State) {
     s.set_wifi_on(st.toggle_on("wifi"));
     s.set_data_on(st.toggle_on("dati"));
     s.set_bt_on(st.toggle_on("bt"));
+    #[cfg(feature = "native")]
+    if st.live && st.toggle_on("bt") {
+        crate::ctl_share::receive();
+    }
     s.set_dnd_on(st.toggle_on("dnd"));
     s.set_eco_on(st.toggle_on("eco"));
     s.set_saver_words(crate::system::saver_words().into());

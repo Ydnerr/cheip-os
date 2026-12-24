@@ -261,6 +261,7 @@ fn player(name: &str, app: &str, state: &Val, at: Instant) -> Player {
 
 // ---------------------------------------------------------------- D-Bus
 
+pub(crate) const CALL: u8 = 1;
 const RETURN: u8 = 2;
 const ERROR: u8 = 3;
 const SIGNAL: u8 = 4;
@@ -298,12 +299,14 @@ pub(crate) enum Arg<'a> {
 }
 
 pub(crate) struct Message {
-    kind: u8,
+    pub(crate) kind: u8,
+    /// its number, for who answers it
+    serial: u32,
     /// the message it answers
     reply: u32,
     /// the object a signal is about
     pub(crate) path: String,
-    member: String,
+    pub(crate) member: String,
     sender: String,
     pub(crate) body: Vec<Val>,
 }
@@ -347,7 +350,6 @@ impl Conn {
 
     /// Calls a method: the number its answer will have
     pub(crate) fn send(&mut self, dest: &str, path: &str, iface: &str, member: &str, args: &[Arg], answer: bool) -> io::Result<u32> {
-        self.serial += 1;
         let (mut body, mut sig) = (Out::default(), String::new());
         for a in args {
             match a {
@@ -381,13 +383,33 @@ impl Conn {
                 }
             }
         }
-        // little endian, a call, start no program for it (2), expect no answer (1), version 1
-        let mut m = Out(vec![b'l', 1, if self.start { 0 } else { 2 } | u8::from(!answer), 1]);
-        m.u32(body.0.len() as u32);
+        // start no program for it (2), expect no answer (1)
+        let flags = if self.start { 0 } else { 2 } | u8::from(!answer);
+        self.put(CALL, flags, 0, &[(1, "o", path), (2, "s", iface), (3, "s", member), (6, "s", dest), (8, "g", &sig)], &body.0)
+    }
+
+    /// Answers the call `to` with a text, or with the name of an error
+    pub(crate) fn reply(&mut self, to: &Message, with: Result<&str, &str>) -> io::Result<u32> {
+        let mut body = Out::default();
+        body.text(with.unwrap_or_default());
+        let kind = if with.is_ok() { RETURN } else { ERROR };
+        self.put(kind, 1, to.serial, &[(4, "s", with.err().unwrap_or_default()), (6, "s", &to.sender), (8, "g", "s")], &body.0)
+    }
+
+    /// Writes a message: `reply` is the one it answers, or 0
+    fn put(&mut self, kind: u8, flags: u8, reply: u32, fields: &[(u8, &str, &str)], body: &[u8]) -> io::Result<u32> {
+        self.serial += 1;
+        // little endian, version 1
+        let mut m = Out(vec![b'l', kind, flags, 1]);
+        m.u32(body.len() as u32);
         m.u32(self.serial);
         m.u32(0); // how long the fields are, filled in below
-        let fields = [(1u8, "o", path), (2, "s", iface), (3, "s", member), (6, "s", dest), (8, "g", sig.as_str())];
-        for (code, kind, v) in fields {
+        if reply > 0 {
+            m.0.push(5);
+            m.sig("u");
+            m.u32(reply);
+        }
+        for &(code, kind, v) in fields {
             if v.is_empty() {
                 continue;
             }
@@ -399,7 +421,7 @@ impl Conn {
         let n = (m.0.len() - 16) as u32;
         m.0[12..16].copy_from_slice(&n.to_le_bytes());
         m.pad(8);
-        m.0.extend_from_slice(&body.0);
+        m.0.extend_from_slice(body);
         self.s.write_all(&m.0)?;
         Ok(self.serial)
     }
@@ -425,7 +447,7 @@ impl Conn {
         let mut head = vec![0u8; 16];
         self.s.read_exact(&mut head)?;
         let num = |at: usize| u64::from(u32::from_le_bytes([head[at], head[at + 1], head[at + 2], head[at + 3]]));
-        let (kind, size, fields) = (head[1], num(4), num(12));
+        let (kind, size, serial, fields) = (head[1], num(4), num(8) as u32, num(12));
         // every machine this runs on is little endian, and what goes before the body is short
         if head[0] != b'l' || fields > 1 << 16 {
             return Err(odd("lost the thread"));
@@ -433,7 +455,7 @@ impl Conn {
         let end = 16 + fields as usize;
         head.resize(end.next_multiple_of(8), 0);
         self.s.read_exact(&mut head[16..])?;
-        let mut m = Message { kind, reply: 0, path: String::new(), member: String::new(), sender: String::new(), body: Vec::new() };
+        let mut m = Message { kind, serial, reply: 0, path: String::new(), member: String::new(), sender: String::new(), body: Vec::new() };
         let mut sig = String::new();
         let mut r = In { b: &head[..end], o: 16 };
         while r.o < end {
@@ -675,6 +697,19 @@ mod tests {
         let m = Conn { s: theirs, serial: 0, start: false }.read().unwrap();
         assert_eq!((id, m.member.as_str()), (7, "SetPosition"));
         assert_eq!(m.body, [Val::Str("/7".into()), Val::Int(-5)]);
+    }
+
+    #[test]
+    fn a_call_gets_its_answer() {
+        let (ours, theirs) = UnixStream::pair().unwrap();
+        let (mut a, mut b) = (Conn { s: ours, serial: 0, start: false }, Conn { s: theirs, serial: 40, start: false });
+        let id = a.send("org.x", "/x", "org.x.Agent", "MayIt", &[Arg::Path("/t")], true).unwrap();
+        let call = b.read().unwrap();
+        assert_eq!((call.kind, call.member.as_str(), &call.body[0]), (CALL, "MayIt", &Val::Str("/t".into())));
+        b.reply(&call, Ok("a.jpg")).unwrap();
+        assert_eq!(a.answer(id).unwrap(), [Val::Str("a.jpg".into())]);
+        b.reply(&call, Err("org.x.No")).unwrap();
+        assert!(a.answer(id).is_err());
     }
 
     #[test]

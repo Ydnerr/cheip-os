@@ -5062,7 +5062,7 @@ msgstr ""
 msgid "This phone has a 32-bit processor"
 msgstr ""
 
-#: shell/ui/share.slint:20
+#: shell/src/ctl_share.rs:77
 msgid "Send with Bluetooth"
 msgstr ""
 
@@ -5080,4 +5080,20 @@ msgstr ""
 
 #: shell/src/ctl_share.rs:100
 msgid "Not sent. Is its Bluetooth on, and did it accept?"
+msgstr ""
+
+#: shell/src/ctl_share.rs:122
+msgid "Take a file from %1?"
+msgstr ""
+
+#: shell/src/ctl_share.rs:126
+msgid "Accept"
+msgstr ""
+
+#: shell/src/ctl_share.rs:106
+msgid "%1 is in Downloads"
+msgstr ""
+
+#: shell/src/ctl_share.rs:104
+msgid "Not received"
 msgstr ""
