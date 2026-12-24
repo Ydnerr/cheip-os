@@ -1108,6 +1108,17 @@ fn own_home(app: &str) -> Vec<String> {
     a
 }
 
+/// The chip that decodes and encodes video is a /dev/video too, but it sees
+/// only what the app gives it. The driver says so (V4L2 "memory to memory")
+fn video_codec(p: &std::path::Path) -> bool {
+    use std::os::fd::AsRawFd;
+    const QUERYCAP: u32 = 0x8068_5600;
+    const M2M: u32 = 0x8000 | 0x4000;
+    let mut cap = [0u32; 26]; // struct v4l2_capability, device_caps is the 23rd
+    let Ok(f) = std::fs::File::open(p) else { return false };
+    unsafe { libc::ioctl(f.as_raw_fd(), QUERYCAP as _, cap.as_mut_ptr()) == 0 && cap[22] & M2M != 0 }
+}
+
 /// bubblewrap arguments that put /dev/null in the place of the camera
 /// (video and media devices) or of the sound card's recording devices, for
 /// an app that was not given them. Only the devices themselves: where a
@@ -1119,7 +1130,8 @@ fn denied_devices(cam: bool, mic: bool) -> Vec<String> {
     if cam {
         for e in std::fs::read_dir("/dev").into_iter().flatten().flatten() {
             let n = e.file_name().to_string_lossy().to_string();
-            if n.starts_with("video") || n.starts_with("media") || n.starts_with("v4l-subdev") {
+            let camera = n.starts_with("video") && !video_codec(&e.path());
+            if camera || n.starts_with("media") || n.starts_with("v4l-subdev") {
                 deny(e.path());
             }
         }
