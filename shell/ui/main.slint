@@ -158,8 +158,9 @@ export component AppWindow inherits Window {
     property <bool> land: root.width > root.height;
     // A tablet: the browser as on a computer (tabs on top, desktop pages)
     property <bool> web-desk: Sys.dev == "tablet";
-    // the browser's page in full screen (a video): no bars, no status bar
-    property <bool> web-full: Shell.app-open && Shell.wl-app && Shell.app-id == "browser" && WebG.full;
+    // the browser's page, or an app, in full screen (a video): no bars, no
+    // status bar
+    property <bool> web-full: Shell.app-open && Shell.wl-app && (Shell.app-id == "browser" ? WebG.full : Shell.wl-full);
     property <length> side-w: root.land && root.height < 600px && Sys.nav-buttons && root.unlocked && !root.kb-open ? 48px : 0px;
     property <length> nav-h: Sys.nav-buttons && root.side-w == 0px ? 40px : 0px;
     // navigation on the phone's own keys (Settings > System navigation): no

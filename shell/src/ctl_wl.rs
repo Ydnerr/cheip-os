@@ -613,6 +613,8 @@ fn on_event(ui: &AppWindow, ev: ToUi) {
             frame_taken(visible && !same);
         }
         ToUi::Title { .. } => {}
+        // (Android turns its own screen)
+        ToUi::Full(on) => full_screen(ui, on && g.get_app_open() && !WL.with(|w| w.borrow().android_shown)),
         // a text field in the app got focus: the keyboard opens by itself
         // Only after a tap in the app: a page that puts the cursor in a field
         // by itself (YouTube, search pages) opened the keyboard over half the
@@ -1401,12 +1403,23 @@ fn pause_in_background(app: String) {
     });
 }
 
+/// The app on screen takes all of it, for a video, or gives it back: no status
+/// bar, and the phone on its side
+fn full_screen(ui: &AppWindow, on: bool) {
+    let g = ui.global::<Shell>();
+    if g.get_wl_full() != on {
+        g.set_wl_full(on);
+        crate::ctl_rotate::full_screen(ui, on);
+    }
+}
+
 /// The app window closed or went to the background
 pub fn hide(ui: &AppWindow) {
     let g = ui.global::<Shell>();
     if !g.get_wl_app() {
         return;
     }
+    full_screen(ui, false);
     // the app that goes to the background (Android: the whole of Android
     // sleeps a little later, below)
     let android_left = WL.with(|w| w.borrow().shown.is_some() && w.borrow().android_shown);

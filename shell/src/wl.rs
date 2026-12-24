@@ -108,6 +108,9 @@ pub enum ToUi {
     Closed { id: u32 },
     /// The app wants text (a field got focus) or not any more
     Keyboard(bool),
+    /// The app on screen wants the whole of it (a video in full screen), or
+    /// not any more
+    Full(bool),
     /// A new GPU frame of the window, shown without a copy: the shell makes
     /// it a texture. Give `token` back (ToWl::Release) once it is replaced
     Dma { id: u32, w: i32, h: i32, fourcc: u32, modifier: u64, fd: std::os::fd::OwnedFd, offset: u32, stride: u32, token: u64 },
@@ -528,6 +531,16 @@ impl XdgShellHandler for State {
                 smithay::wayland::compositor::send_surface_state(surface.wl_surface(), s, 1, Transform::Normal);
             });
         }
+    }
+    fn fullscreen_request(&mut self, surface: ToplevelSurface, _: Option<wl_output::WlOutput>) {
+        surface.with_pending_state(|s| s.states.set(xdg_toplevel::State::Fullscreen));
+        surface.send_configure();
+        self.tell_full();
+    }
+    fn unfullscreen_request(&mut self, surface: ToplevelSurface) {
+        surface.with_pending_state(|s| s.states.unset(xdg_toplevel::State::Fullscreen));
+        surface.send_configure();
+        self.tell_full();
     }
     fn toplevel_destroyed(&mut self, surface: ToplevelSurface) {
         // a dialog closed: the window under it is back
@@ -1246,6 +1259,7 @@ impl State {
             }
             ToWl::Show(id) => {
                 self.shown = id;
+                self.tell_full();
                 // the shell dropped its textures when it hid the window: the
                 // next scene goes out even if the app changed nothing
                 self.last_layout.clear();
@@ -1253,6 +1267,14 @@ impl State {
                     w.dirty = true;
                 }
             }
+        }
+    }
+
+    /// The shell hears whether the app on screen wants all of it
+    fn tell_full(&self) {
+        if let Some(w) = self.wins.iter().find(|w| Some(w.id) == self.shown) {
+            let on = w.top.with_pending_state(|s| s.states.contains(xdg_toplevel::State::Fullscreen));
+            (self.ui)(ToUi::Full(on));
         }
     }
 
