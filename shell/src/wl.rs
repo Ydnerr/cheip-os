@@ -28,6 +28,7 @@ use std::time::{Duration, Instant};
 use smithay::backend::allocator::{dmabuf::Dmabuf, Buffer, Format, Fourcc, Modifier};
 use smithay::delegate_compositor;
 use smithay::delegate_dmabuf;
+use smithay::delegate_idle_inhibit;
 use smithay::delegate_text_input_manager;
 use smithay::wayland::text_input::{TextInputHandle, TextInputManagerState};
 use smithay::delegate_data_device;
@@ -36,6 +37,7 @@ use smithay::delegate_seat;
 use smithay::delegate_shm;
 use smithay::delegate_xdg_shell;
 use smithay::delegate_viewporter;
+use smithay::wayland::idle_inhibit::{IdleInhibitHandler, IdleInhibitManagerState};
 use smithay::wayland::viewporter::{ViewportCachedState, ViewporterState};
 use smithay::input::keyboard::{FilterResult, XkbConfig};
 use smithay::input::touch::{DownEvent, MotionEvent, UpEvent};
@@ -310,6 +312,9 @@ struct State {
     next_token: u64,
     _text_input: TextInputManagerState,
     _viewporter: ViewporterState,
+    _idle_inhibit: IdleInhibitManagerState,
+    /// the surfaces that ask for the screen to stay on (idle-inhibit)
+    awake: Vec<WlSurface>,
     /// text-input: instances told about the focus, keyboard asked for
     ti_seen: usize,
     ti_focus: Option<WlSurface>,
@@ -594,6 +599,31 @@ impl XdgShellHandler for State {
     }
 }
 
+/// The app on screen wants the screen to stay on: a video is playing
+pub static AWAKE: AtomicBool = AtomicBool::new(false);
+
+/// Players ask for this when a video starts, and take it back when it stops
+impl IdleInhibitHandler for State {
+    fn inhibit(&mut self, surface: WlSurface) {
+        self.awake.push(surface);
+    }
+
+    fn uninhibit(&mut self, surface: WlSurface) {
+        self.awake.retain(|s| *s != surface);
+    }
+}
+
+impl State {
+    /// Only for the app that is on screen: music in the background, or an app
+    /// left open, does not keep it on
+    fn keep_awake(&mut self) {
+        self.awake.retain(|s| s.is_alive());
+        let app = |s: &WlSurface| s.client().map(|c| c.id());
+        let shown = self.wins.iter().find(|w| Some(w.id) == self.shown).and_then(|w| app(w.top.wl_surface()));
+        AWAKE.store(shown.is_some() && self.awake.iter().any(|s| app(s) == shown), Ordering::Relaxed);
+    }
+}
+
 impl ShmHandler for State {
     fn shm_state(&self) -> &ShmState {
         &self.shm
@@ -735,6 +765,7 @@ delegate_text_input_manager!(State);
 // and sets its size in points with wp_viewport. Without the protocol the
 // page came out twice as big and covered the toolbar (Firefox on 0.4.96)
 delegate_viewporter!(State);
+delegate_idle_inhibit!(State);
 
 /// Window geometry offset (client side shadows): where the window starts in its surface
 fn geometry_offset(top: &ToplevelSurface) -> Point<i32, Logical> {
@@ -1522,6 +1553,8 @@ pub fn start(ui: impl Fn(ToUi) + Send + 'static) -> Option<Handle> {
                 next_token: 0,
                 _text_input: TextInputManagerState::new::<State>(&dh),
                 _viewporter: ViewporterState::new::<State>(&dh),
+                _idle_inhibit: IdleInhibitManagerState::new::<State>(&dh),
+                awake: Vec::new(),
                 ti_seen: 0,
                 ti_focus: None,
                 kb_wanted: false,
@@ -1562,6 +1595,7 @@ pub fn start(ui: impl Fn(ToUi) + Send + 'static) -> Option<Handle> {
                 if event_loop.dispatch(tick, &mut state).is_err() {
                     break;
                 }
+                state.keep_awake();
                 state.text_input_tick();
                 state.flush_moves(false);
                 // (ToWl::Presented wakes the loop at once: the next frame goes
