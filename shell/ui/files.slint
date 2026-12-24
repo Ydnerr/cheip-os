@@ -349,12 +349,13 @@ export component FilesApp inherits Rectangle {
                 { label: @tr("Copy"), icon: Icons.copy, on: true },
                 { label: @tr("Move"), icon: Icons.forward, on: true },
                 { label: @tr("Rename"), icon: Icons.edit, on: Files.sel-count == 1 },
+                { label: @tr("Share"), icon: Icons.share, on: true },
                 { label: @tr("Delete"), icon: Icons.trash, on: true },
             ]: Rectangle {
                 opacity: a.on ? 1 : 0.38;
                 border-radius: 20px;
                 background: ata.pressed && a.on ? Theme.state-pressed : transparent;
-                Icon { y: 10px; d: a.icon; size: 22px; tint: i == 3 ? Theme.error : Theme.on-surface; }
+                Icon { y: 10px; d: a.icon; size: 22px; tint: i == 4 ? Theme.error : Theme.on-surface; }
                 Text {
                     y: 38px; width: parent.width - 4px; horizontal-alignment: center; overflow: elide;
                     text: a.label; color: Theme.on-surface-variant; font-family: Theme.body; font-size: 12px; font-weight: 600;
@@ -365,7 +366,8 @@ export component FilesApp inherits Rectangle {
                         if (i == 0) { Files.clip("copy"); }
                         if (i == 1) { Files.clip("move"); }
                         if (i == 2) { root.renaming = true; }
-                        if (i == 3) { root.confirm = true; }
+                        if (i == 3) { Files.share-selected(); }
+                        if (i == 4) { root.confirm = true; }
                     }
                 }
             }
@@ -632,8 +634,12 @@ export component FilesApp inherits Rectangle {
                 x: parent.width - 52px - pos-t.width - 8px; y: 30px; icon: Icons.rotate; outlined: false;
                 clicked => { Shell.rotate-screen(); }
             }
+            RoundButton {
+                x: parent.width - 100px - pos-t.width - 8px; y: 30px; icon: Icons.share; outlined: false;
+                clicked => { Files.share-viewer(); }
+            }
             Text {
-                x: 56px; y: 30px; height: 44px; width: parent.width - 196px;
+                x: 56px; y: 30px; height: 44px; width: parent.width - 172px - pos-t.width;
                 text: Files.viewer-title; color: Files.viewer == "text" ? Theme.text : #ffffff; font-family: Theme.body; font-size: 15px; font-weight: 600;
                 vertical-alignment: center; overflow: elide;
             }

@@ -28,6 +28,8 @@ pub struct FilesState {
     pub images: HashMap<PathBuf, Image>,
     pub viewer_list: Vec<Entry>,
     pub viewer_idx: usize,
+    /// the file in the viewer
+    pub viewing: PathBuf,
     pub pdf: Option<(PathBuf, u32, u32)>,
     pub player: Option<Player>,
     pub video: bool,
@@ -376,6 +378,7 @@ fn show_image(ui: &AppWindow, st: &mut State) {
     let Some(e) = st.fx.viewer_list.get(st.fx.viewer_idx).cloned() else { return };
     let f = ui.global::<Files>();
     f.set_viewer_title(e.name.clone().into());
+    st.fx.viewing = e.path.clone();
     f.set_viewer_pos(format!("{} / {}", st.fx.viewer_idx + 1, st.fx.viewer_list.len()).into());
     // Immagine intera ridotta a 720 px: una foto da 13 MP non deve entrare tutta in RAM
     #[cfg(target_arch = "wasm32")]
@@ -505,6 +508,7 @@ pub fn open_video(ui: &AppWindow, st: &mut State, path: &Path) {
     f.set_audio_active(false);
     f.set_audio_full(false);
     st.fx.video = true;
+    st.fx.viewing = path.to_path_buf();
     if let Some(p) = st.fx.player.as_mut() {
         let _ = p.load(path);
     }
@@ -544,6 +548,7 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
             crate::ctl_cal::open_path(e.path.clone());
             return;
         }
+        s.fx.viewing = e.path.clone();
         match e.kind {
             Kind::Dir => {
                 if files::allowed(&e.path) {
@@ -766,6 +771,12 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
             Ok(_) => format!("Renamed to {name}"),
             Err(e) => e,
         });
+    }));
+    f.on_share_selected(with!(ui, st, |ui, s| {
+        crate::ctl_share::share_files(&ui, s.fx.sel.iter().filter(|p| p.is_file()).cloned().collect());
+    }));
+    f.on_share_viewer(with!(ui, st, |ui, s| {
+        crate::ctl_share::share_files(&ui, vec![s.fx.viewing.clone()]);
     }));
     f.on_remove_selected(with!(ui, st, |ui, s| {
         if s.fx.sel.is_empty() {

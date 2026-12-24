@@ -1,11 +1,17 @@
 //! The share menu, as on Android: a link or a text goes to Messages,
 //! Novagram, Mail or a chat app installed in Android (WhatsApp, Signal,
-//! Telegram...), or is copied.
+//! Telegram...), or is copied. Files go to a paired Bluetooth device.
 
 use slint::{ComponentHandle, ModelRc, VecModel};
 
 use crate::controller::{self, Shared};
-use crate::{AppWindow, MailG, Msg, ShareG, Shell};
+use crate::i18n::{tr, trf};
+use crate::{AppEntry, AppWindow, Icons, MailG, Msg, ShareG, Shell, Sys};
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+
+/// The files the menu is open for
+static FILES: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
 
 /// Android apps that take a shared text, in this order when installed
 const ANDROID: &[&str] = &[
@@ -35,8 +41,59 @@ pub fn share(ui: &AppWindow, title: &str, text: &str) {
     let g = ui.global::<ShareG>();
     g.set_title(title.into());
     g.set_text(text.into());
+    g.set_files(false);
     g.set_targets(ModelRc::new(VecModel::from(targets)));
     g.set_open(true);
+}
+
+fn file_name(p: &Path) -> String {
+    p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
+}
+
+/// Opens the menu for files: the paired devices they can go to
+pub fn share_files(ui: &AppWindow, files: Vec<PathBuf>) {
+    let what = match files.as_slice() {
+        [] => return controller::toast(ui, "Select files, not folders"),
+        [f] => file_name(f),
+        more => trf("%1 files", &[&more.len().to_string()]),
+    };
+    if !ui.global::<Sys>().get_bt_on() {
+        return controller::toast(ui, "Turn Bluetooth on first");
+    }
+    *FILES.lock().unwrap() = files;
+    let w = ui.as_weak();
+    std::thread::spawn(move || {
+        let devices: Vec<_> = crate::system::bt_devices().into_iter().filter(|d| d.paired).collect();
+        let _ = slint::invoke_from_event_loop(move || {
+            let Some(ui) = w.upgrade() else { return };
+            if devices.is_empty() {
+                return controller::toast(&ui, "No paired device yet: Settings, Connected devices");
+            }
+            let looks = controller::entries_for(&ui, &["settings".into()]).pop().unwrap_or_default();
+            let glyph = ui.global::<Icons>().get_bluetooth_f();
+            let target = |d: crate::system::BtDev| AppEntry { id: format!("bt:{}", d.mac).into(), name: d.name.into(), glyph: glyph.clone(), ..looks.clone() };
+            let targets: Vec<AppEntry> = devices.into_iter().map(target).collect();
+            let g = ui.global::<ShareG>();
+            g.set_text(what.into());
+            g.set_files(true);
+            g.set_targets(ModelRc::new(VecModel::from(targets)));
+            g.set_open(true);
+        });
+    });
+}
+
+/// Sends the files, with a notification that follows them
+#[cfg(feature = "native")]
+fn send_files(mac: String, to: String) {
+    let files = std::mem::take(&mut *FILES.lock().unwrap());
+    std::thread::spawn(move || {
+        let said = |f: &Path, done: f32| controller::work_notif("bt-send", "files", &to, &file_name(f), Some(done));
+        let sent = crate::mpris::session_bus().is_some_and(|bus| {
+            crate::obex::send(&bus, &mac, &files, said).inspect_err(|e| eprintln!("bluetooth: files to {mac}: {e}")).is_ok()
+        });
+        let text = if sent { tr("Sent") } else { tr("Not sent. Is its Bluetooth on, and did it accept?") };
+        controller::work_notif("bt-send", "files", &to, &text, None);
+    });
 }
 
 fn open_app(ui: &AppWindow, id: &str) {
@@ -64,6 +121,12 @@ pub fn wire(ui: &AppWindow, _st: &Shared) {
         let text = g.get_text().to_string();
         let title = g.get_title().to_string();
         g.set_open(false);
+        #[cfg(feature = "native")]
+        if let Some(mac) = id.strip_prefix("bt:") {
+            use slint::Model;
+            let to = g.get_targets().iter().find(|t| t.id == id).map(|t| t.name.to_string()).unwrap_or_default();
+            return send_files(mac.to_string(), to);
+        }
         match id.as_str() {
             "messages" => {
                 let m = ui.global::<Msg>();

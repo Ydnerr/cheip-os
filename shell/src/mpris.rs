@@ -17,8 +17,8 @@ const NAMES: &str = "org.mpris.MediaPlayer2.";
 const PATH: &str = "/org/mpris/MediaPlayer2";
 const PLAYER: &str = "org.mpris.MediaPlayer2.Player";
 const PROPS: &str = "org.freedesktop.DBus.Properties";
-const BUS: &str = "org.freedesktop.DBus";
-const BUS_PATH: &str = "/org/freedesktop/DBus";
+pub(crate) const BUS: &str = "org.freedesktop.DBus";
+pub(crate) const BUS_PATH: &str = "/org/freedesktop/DBus";
 
 /// What a player said about itself, at `at`
 #[derive(Clone, Debug, PartialEq)]
@@ -268,7 +268,7 @@ const SIGNAL: u8 = 4;
 const MOST: u64 = 1 << 20;
 
 #[derive(Clone, Debug, PartialEq)]
-enum Val {
+pub(crate) enum Val {
     Bool(bool),
     Int(i64),
     Num(f64),
@@ -280,7 +280,7 @@ enum Val {
 
 impl Val {
     /// What a dictionary has under `key`
-    fn get(&self, key: &str) -> Option<&Val> {
+    pub(crate) fn get(&self, key: &str) -> Option<&Val> {
         let Val::List(l) = self else { return None };
         l.iter().find_map(|e| match e {
             Val::Entry(e) if matches!(&e.0, Val::Str(k) if k == key) => Some(&e.1),
@@ -289,34 +289,40 @@ impl Val {
     }
 }
 
-enum Arg<'a> {
+pub(crate) enum Arg<'a> {
     Str(&'a str),
     Path(&'a str),
     Int(i64),
+    /// a dictionary of names and texts
+    Opts(&'a [(&'a str, &'a str)]),
 }
 
-struct Message {
+pub(crate) struct Message {
     kind: u8,
     /// the message it answers
     reply: u32,
+    /// the object a signal is about
+    pub(crate) path: String,
     member: String,
     sender: String,
-    body: Vec<Val>,
+    pub(crate) body: Vec<Val>,
 }
 
-struct Conn {
+pub(crate) struct Conn {
     s: UnixStream,
     serial: u32,
+    /// the bus may start the program that is called
+    pub(crate) start: bool,
 }
 
-fn odd(what: &str) -> io::Error {
+pub(crate) fn odd(what: &str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, what)
 }
 
 impl Conn {
     /// A connection to the bus, as this process's user. `patience`: how long to wait for an
     /// answer (None: for ever)
-    fn open(bus: &str, patience: Option<Duration>) -> io::Result<Conn> {
+    pub(crate) fn open(bus: &str, patience: Option<Duration>) -> io::Result<Conn> {
         let mut s = UnixStream::connect(bus)?;
         s.set_read_timeout(Some(Duration::from_secs(5)))?;
         s.set_write_timeout(Some(Duration::from_secs(5)))?;
@@ -332,7 +338,7 @@ impl Conn {
             return Err(odd("the bus does not let us in"));
         }
         s.write_all(b"BEGIN\r\n")?;
-        let mut c = Conn { s, serial: 0 };
+        let mut c = Conn { s, serial: 0, start: false };
         let id = c.send(BUS, BUS_PATH, BUS, "Hello", &[], true)?;
         c.answer(id)?;
         c.s.set_read_timeout(patience)?;
@@ -340,7 +346,7 @@ impl Conn {
     }
 
     /// Calls a method: the number its answer will have
-    fn send(&mut self, dest: &str, path: &str, iface: &str, member: &str, args: &[Arg], answer: bool) -> io::Result<u32> {
+    pub(crate) fn send(&mut self, dest: &str, path: &str, iface: &str, member: &str, args: &[Arg], answer: bool) -> io::Result<u32> {
         self.serial += 1;
         let (mut body, mut sig) = (Out::default(), String::new());
         for a in args {
@@ -358,10 +364,25 @@ impl Conn {
                     body.pad(8);
                     body.0.extend_from_slice(&v.to_le_bytes());
                 }
+                Arg::Opts(v) => {
+                    sig.push_str("a{sv}");
+                    body.u32(0);
+                    let size = body.0.len() - 4;
+                    body.pad(8);
+                    let start = body.0.len();
+                    for (name, text) in *v {
+                        body.pad(8);
+                        body.text(name);
+                        body.sig("s");
+                        body.text(text);
+                    }
+                    let n = (body.0.len() - start) as u32;
+                    body.0[size..size + 4].copy_from_slice(&n.to_le_bytes());
+                }
             }
         }
-        // little endian, a call, start no program for it (and expect no answer), version 1
-        let mut m = Out(vec![b'l', 1, if answer { 2 } else { 3 }, 1]);
+        // little endian, a call, start no program for it (2), expect no answer (1), version 1
+        let mut m = Out(vec![b'l', 1, if self.start { 0 } else { 2 } | u8::from(!answer), 1]);
         m.u32(body.0.len() as u32);
         m.u32(self.serial);
         m.u32(0); // how long the fields are, filled in below
@@ -388,19 +409,19 @@ impl Conn {
     }
 
     /// The answer to call `id`; what else comes meanwhile is let go
-    fn answer(&mut self, id: u32) -> io::Result<Vec<Val>> {
+    pub(crate) fn answer(&mut self, id: u32) -> io::Result<Vec<Val>> {
         loop {
             let m = self.read()?;
             match m.kind {
                 RETURN if m.reply == id => return Ok(m.body),
-                ERROR if m.reply == id => return Err(odd("the player said no")),
+                ERROR if m.reply == id => return Err(odd(if let Some(Val::Str(why)) = m.body.first() { why } else { "refused" })),
                 _ => {}
             }
         }
     }
 
     /// The next message, waited for
-    fn read(&mut self) -> io::Result<Message> {
+    pub(crate) fn read(&mut self) -> io::Result<Message> {
         let mut head = vec![0u8; 16];
         self.s.read_exact(&mut head)?;
         let num = |at: usize| u64::from(u32::from_le_bytes([head[at], head[at + 1], head[at + 2], head[at + 3]]));
@@ -412,12 +433,13 @@ impl Conn {
         let end = 16 + fields as usize;
         head.resize(end.next_multiple_of(8), 0);
         self.s.read_exact(&mut head[16..])?;
-        let mut m = Message { kind, reply: 0, member: String::new(), sender: String::new(), body: Vec::new() };
+        let mut m = Message { kind, reply: 0, path: String::new(), member: String::new(), sender: String::new(), body: Vec::new() };
         let mut sig = String::new();
         let mut r = In { b: &head[..end], o: 16 };
         while r.o < end {
             let Some(Val::List(f)) = r.value(b"(yv)", 0) else { break };
             match f.as_slice() {
+                [Val::Int(1), Val::Str(v)] => m.path = v.clone(),
                 [Val::Int(3), Val::Str(v)] => m.member = v.clone(),
                 [Val::Int(5), Val::Int(v)] => m.reply = *v as u32,
                 [Val::Int(7), Val::Str(v)] => m.sender = v.clone(),
@@ -600,7 +622,7 @@ mod tests {
     #[test]
     fn a_player_is_read_as_it_said_it_is() {
         let (ours, mut theirs) = UnixStream::pair().unwrap();
-        let mut c = Conn { s: ours, serial: 0 };
+        let mut c = Conn { s: ours, serial: 0, start: false };
         theirs.write_all(ANSWER).unwrap();
         let m = c.read().unwrap();
         assert_eq!((m.kind, m.reply, m.sender.as_str()), (RETURN, 5, ":1.15"));
@@ -632,14 +654,14 @@ mod tests {
             let (ours, mut theirs) = UnixStream::pair().unwrap();
             theirs.write_all(&ANSWER[..n]).unwrap();
             drop(theirs);
-            assert!(Conn { s: ours, serial: 0 }.read().is_err());
+            assert!(Conn { s: ours, serial: 0, start: false }.read().is_err());
             for wrong in [0x00, 0x7f, 0xff] {
                 let (ours, mut theirs) = UnixStream::pair().unwrap();
                 let mut m = ANSWER.to_vec();
                 m[n] = wrong;
                 theirs.write_all(&m).unwrap();
                 drop(theirs);
-                if let Some(state) = (Conn { s: ours, serial: 0 }).read().ok().and_then(|m| m.body.into_iter().next()) {
+                if let Some(state) = (Conn { s: ours, serial: 0, start: false }).read().ok().and_then(|m| m.body.into_iter().next()) {
                     player("x", "x", &state, Instant::now());
                 }
             }
@@ -649,9 +671,20 @@ mod tests {
     #[test]
     fn a_call_arrives_as_it_was_meant() {
         let (ours, theirs) = UnixStream::pair().unwrap();
-        let id = Conn { s: ours, serial: 6 }.send("org.x", PATH, PLAYER, "SetPosition", &[Arg::Path("/7"), Arg::Int(-5)], true).unwrap();
-        let m = Conn { s: theirs, serial: 0 }.read().unwrap();
+        let id = Conn { s: ours, serial: 6, start: false }.send("org.x", PATH, PLAYER, "SetPosition", &[Arg::Path("/7"), Arg::Int(-5)], true).unwrap();
+        let m = Conn { s: theirs, serial: 0, start: false }.read().unwrap();
         assert_eq!((id, m.member.as_str()), (7, "SetPosition"));
         assert_eq!(m.body, [Val::Str("/7".into()), Val::Int(-5)]);
+    }
+
+    #[test]
+    fn a_dictionary_arrives_as_it_was_meant() {
+        let (ours, theirs) = UnixStream::pair().unwrap();
+        let to = [Arg::Str("AA:BB"), Arg::Opts(&[("Target", "opp"), ("Source", "CC:DD")])];
+        Conn { s: ours, serial: 0, start: true }.send("org.x", "/x", "org.x.Client", "CreateSession", &to, true).unwrap();
+        let m = Conn { s: theirs, serial: 0, start: false }.read().unwrap();
+        assert_eq!((m.path.as_str(), &m.body[0]), ("/x", &Val::Str("AA:BB".into())));
+        assert_eq!(m.body[1].get("Target"), Some(&Val::Str("opp".into())));
+        assert_eq!(m.body[1].get("Source"), Some(&Val::Str("CC:DD".into())));
     }
 }

@@ -638,6 +638,8 @@ export global ShareG {
     in-out property <bool> open: false;
     in property <string> title: "";
     in property <string> text: "";
+    // files, for a Bluetooth device
+    in property <bool> files: false;
     in property <[AppEntry]> targets;
     // what to share: a title (subject of a mail) and the text or link
     callback share(string, string);
@@ -1003,6 +1005,9 @@ export global Files {
     callback paste();
     callback rename-selected(string);
     callback remove-selected();
+    // the selected files, or the one in the viewer, to a Bluetooth device
+    callback share-selected();
+    callback share-viewer();
     // Installatore APK
     in-out property <bool> apk-shown: false;
     in property <string> apk-label: "";

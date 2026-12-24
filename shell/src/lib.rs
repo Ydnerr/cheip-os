@@ -107,6 +107,8 @@ pub mod ctl_mpris {
 }
 #[cfg(feature = "native")]
 pub mod mpris;
+#[cfg(feature = "native")]
+pub mod obex;
 pub mod sensorproxy;
 pub mod system;
 pub mod update;
