@@ -846,6 +846,55 @@ export component CameraApp inherits Rectangle {
 
 
 
+// The video of an app that was left: it goes on over the home and the other
+// apps. A finger moves it out of the way, a tap opens its app again
+export component PipView inherits Rectangle {
+    // the room it can move in
+    in property <length> room-w;
+    in property <length> room-h;
+    // until the app has drawn itself small, its last picture made to fit
+    property <float> k: Shell.wl-layers.length > 0 ? self.width / Shell.wl-layers[0].w : 1;
+    property <bool> dragged;
+    width: 208px; height: 117px;
+    border-radius: Theme.lite ? 0px : 14px;
+    clip: true;
+    background: black;
+    function corner() {
+        self.x = self.room-w - self.width - 12px;
+        self.y = self.room-h - self.height - 12px;
+    }
+    changed room-w => { self.corner(); }
+    changed room-h => { self.corner(); }
+    init => {
+        self.corner();
+        Shell.wl-pip(self.width, self.height);
+    }
+    for l in Shell.wl-layers: Image {
+        x: l.x * root.k; y: l.y * root.k; width: l.w * root.k; height: l.h * root.k;
+        source: l.img;
+        image-fit: fill;
+    }
+    TouchArea {
+        pointer-event(e) => { if (e.kind == PointerEventKind.down) { root.dragged = false; } }
+        moved => {
+            root.dragged = root.dragged || abs((self.mouse-x - self.pressed-x) / 1px) + abs((self.mouse-y - self.pressed-y) / 1px) > 8;
+            if (root.dragged) {
+                root.x = clamp(root.x + self.mouse-x - self.pressed-x, 0px, root.room-w - root.width);
+                root.y = clamp(root.y + self.mouse-y - self.pressed-y, 28px, root.room-h - root.height);
+            }
+        }
+        clicked => { if (!root.dragged) { Shell.pip-open(root.x, root.y, root.width); } }
+    }
+    Rectangle {
+        x: parent.width - 44px; y: 0; width: 44px; height: 44px;
+        Rectangle {
+            width: 28px; height: 28px; border-radius: 14px; background: #00000099;
+            Icon { d: Icons.close; size: 18px; tint: white; }
+        }
+        TouchArea { clicked => { Shell.pip-close(); } }
+    }
+}
+
 // An outside app (Wayland window drawn by the compositor thread). Below the
 // status bar; touch goes back to the app
 export component WlView inherits Rectangle {

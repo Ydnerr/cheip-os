@@ -1,7 +1,7 @@
 import { Theme } from "theme.slint";
 import { Setup, Calc, Style, Clock, Sys, Shell, Cal, Notes, Cam, Remote, Phone, Msg, Web, Files, Settings, ScreenId, AppEntry, NotifItem, ToggleItem, RecentItem, DayCell, EventItem, NoteItem, CallRow, ContactRow, NumberRow, ThreadRow, Bubble, WebBlock, TabRow, LogSection, FileRow, WifiRow, CatRow, AlarmRow, CityRow, LapRow, SRow, Swatch, StoreG, DetoxG, WebG, Audio, Radio, Weather, AppOpts, Pick, SimG, MailG } from "data.slint";
 import { LockScreen, HomeScreen, ControlsPanel, SwitcherScreen } from "screens.slint";
-import { CalendarApp, NotesApp, CameraApp, WlView } from "apps.slint";
+import { CalendarApp, NotesApp, CameraApp, PipView, WlView } from "apps.slint";
 import { PhoneApp, CallOverlay } from "phone.slint";
 import { MessagesApp } from "messages.slint";
 import { BrowserApp } from "browser.slint";
@@ -413,6 +413,11 @@ export component AppWindow inherits Window {
                 ? (Maps.dark ? #f1f1f3 : #22252a)
                 : Theme.on-surface;
         animate fg { duration: 220ms; easing: Theme.ease; }
+    }
+
+    if Shell.pip && root.awake: PipView {
+        room-w: root.width - root.side-w;
+        room-h: root.height - max(root.bottom-h, 24px);
     }
 
     // Bordo alto: i Controlli scendono seguendo il dito

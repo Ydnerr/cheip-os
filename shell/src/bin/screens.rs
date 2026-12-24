@@ -500,6 +500,28 @@ fn main() {
         ui.global::<cheip_shell::Nova>().set_call_on(false);
         return;
     }
+    // CHEIP_ONLY=pip: a video goes on in its small window, over the home and
+    // over an app
+    if std::env::var("CHEIP_ONLY").map(|v| v == "pip").unwrap_or(false) {
+        ctx.advance(1500);
+        shell.invoke_unlock();
+        ctx.advance(800);
+        let mut px = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::new(416, 234);
+        for (i, p) in px.make_mut_slice().iter_mut().enumerate() {
+            let (x, y) = ((i % 416) as i32, (i / 416) as i32);
+            let sun = (x - 280).pow(2) + (y - 90).pow(2) < 1600;
+            *p = if y > 170 - x / 8 { [30, 58, 52, 255] } else if sun { [255, 214, 140, 255] } else { [(230 - y / 2) as u8, 120, (90 + y / 2) as u8, 255] }.into();
+        }
+        let img = slint::Image::from_rgba8(px);
+        shell.set_wl_layers(slint::ModelRc::new(slint::VecModel::from(vec![cheip_shell::WlLayer { x: 0.0, y: 0.0, w: 208.0, h: 117.0, img }])));
+        shell.set_pip(true);
+        ctx.advance(600);
+        ctx.shot("pip-home");
+        open("settings");
+        ctx.advance(900);
+        ctx.shot("pip-app");
+        return;
+    }
     // CHEIP_ONLY=code: the editor on a small project, the files, the
     // problems, the assistant and the terminal
     if std::env::var("CHEIP_ONLY").map(|v| v == "code").unwrap_or(false) {

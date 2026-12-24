@@ -419,6 +419,26 @@ pub fn start(ui: &AppWindow) {
     g.on_wl_size(|w, h| {
         send(ToWl::Size { w: w.round() as i32, h: h.round() as i32 });
     });
+    g.on_wl_pip(|w, h| send(ToWl::Pip { w: w.round() as i32, h: h.round() as i32 }));
+    g.on_pip_open(|x, y, size| {
+        if let Some((ui, app)) = crate::controller::ui_handle().zip(shown_app()) {
+            ui.global::<Shell>().invoke_open_app(app.into(), x, y, size);
+        }
+    });
+    // closed like from the recent apps: an app kept awake would play on, unseen
+    g.on_pip_close(|| {
+        if let Some((ui, app)) = crate::controller::ui_handle().zip(shown_app()) {
+            ui.global::<Shell>().invoke_close_recent(app.into());
+            pip_end(&ui);
+        }
+    });
+}
+
+fn shown_app() -> Option<String> {
+    WL.with(|w| {
+        let w = w.borrow();
+        w.windows.iter().find(|(_, id)| Some(**id) == w.shown).map(|(app, _)| app.clone())
+    })
 }
 
 fn send(m: ToWl) {
@@ -488,7 +508,7 @@ fn on_event(ui: &AppWindow, ev: ToUi) {
         }
         ToUi::Scene { id, layers } => {
             let shown = WL.with(|x| x.borrow().shown);
-            let visible = shown == Some(id) && g.get_app_open();
+            let visible = shown == Some(id) && (g.get_app_open() || g.get_pip());
             let mut out: Vec<WlLayer> = Vec::new();
             let mut failed = false;
             let mut uploaded = false;
@@ -628,7 +648,7 @@ fn on_event(ui: &AppWindow, ev: ToUi) {
         }
         ToUi::Frame { id, buf } => {
             let shown = WL.with(|x| x.borrow().shown);
-            let visible = shown == Some(id) && g.get_app_open();
+            let visible = shown == Some(id) && (g.get_app_open() || g.get_pip());
             if visible {
                 g.set_wl_frame(Image::from_rgba8_premultiplied(buf));
                 g.set_wl_scene(false);
@@ -674,7 +694,9 @@ fn on_event(ui: &AppWindow, ev: ToUi) {
             });
             if was_shown {
                 g.set_wl_has_frame(false);
-                if g.get_app_open() {
+                if g.get_pip() {
+                    pip_end(ui);
+                } else if g.get_app_open() {
                     g.invoke_close_app();
                 }
             }
@@ -698,6 +720,15 @@ pub fn open(ui: &AppWindow, app: &str, android: bool) {
         g.set_wl_app(false);
         return;
     };
+    // the small window's app comes back to the whole screen, or leaves it to
+    // another
+    if g.get_pip() {
+        if WL.with(|w| w.borrow().windows.get(app).copied() == w.borrow().shown) {
+            g.set_pip(false);
+        } else {
+            pip_end(ui);
+        }
+    }
     // One Android app at a time: the others stop (their memory back). Two
     // or three at once filled the 738 MB and Android stopped answering
     // touches (04/12)
@@ -1413,13 +1444,30 @@ fn full_screen(ui: &AppWindow, on: bool) {
     }
 }
 
-/// The app window closed or went to the background
+/// The app window closed or went to the background. A video goes on in a
+/// small window
 pub fn hide(ui: &AppWindow) {
     let g = ui.global::<Shell>();
-    if !g.get_wl_app() {
+    if !g.get_wl_app() || g.get_pip() {
         return;
     }
     full_screen(ui, false);
+    let android = WL.with(|w| w.borrow().android_shown);
+    if g.get_wl_scene() && !android && crate::wl::AWAKE.load(Ordering::Relaxed) {
+        g.set_pip(true);
+        return;
+    }
+    put_away(ui);
+}
+
+/// The small window goes, and its app to the background
+fn pip_end(ui: &AppWindow) {
+    ui.global::<Shell>().set_pip(false);
+    put_away(ui);
+}
+
+fn put_away(ui: &AppWindow) {
+    let g = ui.global::<Shell>();
     // the app that goes to the background (Android: the whole of Android
     // sleeps a little later, below)
     let android_left = WL.with(|w| w.borrow().shown.is_some() && w.borrow().android_shown);
@@ -1894,6 +1942,9 @@ mod gpu {
 /// Screen off: no frames for the app on screen (it stops drawing); back on: again
 pub fn screen(ui: &AppWindow, on: bool) {
     let g = ui.global::<Shell>();
+    if g.get_pip() && !on {
+        pip_end(ui);
+    }
     if !g.get_wl_app() || !g.get_app_open() {
         return;
     }

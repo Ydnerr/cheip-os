@@ -135,6 +135,9 @@ pub enum ToWl {
     Chord(Vec<u32>, u32),
     /// Window size in points (the space under the status bar)
     Size { w: i32, h: i32 },
+    /// The app on screen goes on in a small window of this size (picture in
+    /// picture), until the next Show
+    Pip { w: i32, h: i32 },
     /// Ask the app to close the window
     Close { id: u32 },
     /// The shell shows this window (frames are made only for it)
@@ -627,6 +630,14 @@ impl IdleInhibitHandler for State {
 }
 
 impl State {
+    /// The app on screen gets this size
+    fn fit(&self, size: (i32, i32)) {
+        for w in self.wins.iter().filter(|w| Some(w.id) == self.shown) {
+            w.top.with_pending_state(|s| s.size = Some(size.into()));
+            w.top.send_pending_configure();
+        }
+    }
+
     /// Only for the app that is on screen: music in the background, or an app
     /// left open, does not keep it on
     fn keep_awake(&mut self) {
@@ -1270,6 +1281,7 @@ impl State {
                     win.top.send_pending_configure();
                 }
             }
+            ToWl::Pip { w, h } => self.fit((w, h)),
             ToWl::Close { id } => {
                 if let Some(w) = self.wins.iter().find(|w| w.id == id) {
                     w.top.send_close();
@@ -1291,6 +1303,7 @@ impl State {
             ToWl::Show(id) => {
                 self.shown = id;
                 self.tell_full();
+                self.fit(self.size);
                 // the shell dropped its textures when it hid the window: the
                 // next scene goes out even if the app changed nothing
                 self.last_layout.clear();
