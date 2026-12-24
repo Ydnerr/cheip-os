@@ -268,6 +268,8 @@ fn allowed(ui: &AppWindow) -> bool {
 /// Turned by hand (the viewers' rotate button): wins over the sensor until
 /// the app closes. u32::MAX = not set
 static MANUAL: AtomicU32 = AtomicU32::new(u32::MAX);
+/// ... or, for a full screen, until the phone is held that way
+static UNTIL_HELD: AtomicBool = AtomicBool::new(false);
 
 /// Called often on the UI thread: follow the sensor when allowed
 fn tick() {
@@ -275,15 +277,18 @@ fn tick() {
     let on = ui.global::<Sys>().get_auto_rotate();
     SCREEN_ON.store(!ui.global::<Shell>().get_screen_off(), Ordering::Relaxed);
     let ok = allowed(&ui);
-    let manual = MANUAL.load(Ordering::Relaxed);
-    if manual != u32::MAX && !ok {
+    let held = WANTED.load(Ordering::Relaxed);
+    let mut manual = MANUAL.load(Ordering::Relaxed);
+    let agree = UNTIL_HELD.load(Ordering::Relaxed) && (manual == 0) == (held == 0);
+    if manual != u32::MAX && (!ok || agree) {
         // the app closed: upright again, the hand turn is over
-        MANUAL.store(u32::MAX, Ordering::Relaxed);
+        manual = u32::MAX;
+        MANUAL.store(manual, Ordering::Relaxed);
         if !on {
             TIMER.with(|t| *t.borrow_mut() = None);
         }
     }
-    let want = if !ok { 0 } else if manual != u32::MAX { manual } else if on { WANTED.load(Ordering::Relaxed) } else { 0 };
+    let want = if !ok { 0 } else if manual != u32::MAX { manual } else if on { held } else { 0 };
     turn(&ui, want);
 }
 
@@ -294,10 +299,24 @@ pub fn current() -> u32 {
 
 /// The rotate button: portrait to landscape and back, whatever the sensor says
 pub fn rotate_by_hand(ui: &AppWindow) {
-    let now = NOW.with(|n| n.get());
-    let next = if now == 0 { 90 } else { 0 };
-    MANUAL.store(next, Ordering::Relaxed);
-    turn(ui, next);
+    hold(ui, if current() == 0 { 90 } else { 0 }, false);
+}
+
+/// A video in full screen lies on its side, however the phone is held, and
+/// comes back after it. Once the phone is held that way the sensor goes on. A
+/// tablet has room for it either way
+pub fn full_screen(ui: &AppWindow, on: bool) {
+    if on == (current() != 0) || ui.global::<Sys>().get_dev() == "tablet" {
+        return;
+    }
+    let side = if WANTED.load(Ordering::Relaxed) == 270 { 270 } else { 90 };
+    hold(ui, if on { side } else { 0 }, true);
+}
+
+fn hold(ui: &AppWindow, deg: u32, until_held: bool) {
+    MANUAL.store(deg, Ordering::Relaxed);
+    UNTIL_HELD.store(until_held, Ordering::Relaxed);
+    turn(ui, deg);
     // the tick that ends it when the app closes, also with auto-rotate off
     TIMER.with(|t| {
         let mut t = t.borrow_mut();

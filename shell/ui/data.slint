@@ -296,6 +296,8 @@ export global Shell {
     // GPU path: the window's surfaces as layers (no copy)
     in-out property <[WlLayer]> wl-layers;
     in-out property <bool> wl-scene: false;
+    // the app takes the whole screen (a video)
+    in-out property <bool> wl-full: false;
     // on-screen keyboard for the outside app (no text-input protocol yet)
     in-out property <bool> wl-kb: false;
     callback wl-touch(int, int, length, length);
