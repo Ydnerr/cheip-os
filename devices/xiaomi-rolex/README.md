@@ -6,9 +6,9 @@ Snapdragon 425 (MSM8917), 2 GB RAM, Adreno 308, 720×1280 panel. 64-bit
 [lk2nd](https://github.com/msm8916-mainline/lk2nd) from the boot
 partition. Cheip OS lives on `userdata`.
 
-Status: `port`. It boots to the Cheip OS shell; touch and Bluetooth work.
-Wi-Fi works on a kernel with two wcn36xx settings changed, which the
-kernel package does not have yet (see below).
+Status: `port`. It boots to the Cheip OS shell; touch, Wi-Fi and Bluetooth
+work. Wi-Fi needs the patch in [`kernel/`](kernel), which the kernel package
+of postmarketOS does not have yet (see below).
 
 ## Install
 
@@ -211,7 +211,7 @@ LED are reported for the kernel package too:
 
 Missing:
 
-- **Wi-Fi with the stock kernel** (wcn36xx, WCN3620, firmware
+- **Wi-Fi with postmarketOS's own kernel package** (wcn36xx, WCN3620, firmware
   `CNSS-PR-4-0-412-128484-1`). The phone associates and gets an address,
   but most incoming unicast packets are lost: 60–100% ping loss, DNS
   fails often, TCP connections stall. `dmesg` repeats
@@ -231,8 +231,10 @@ Missing:
   Bluetooth is busy a few percent are lost (the radios share the antenna).
   `linux-postmarketos-qcom-msm89x7` does not have the change yet:
   reported in [nura/pmaports#5127](https://gitlab.nura.eco/nura/pmaports/-/work_items/5127).
-  Cheip OS images use the packaged kernel, so Wi-Fi stays on this list
-  until the kernel package has it.
+  Until then Cheip's image for this phone is made with a kernel of its own:
+  [`build/prepare-aports.sh`](build/prepare-aports.sh) adds the patch in
+  [`kernel/`](kernel) to that package. Do not run `apk upgrade --available`
+  or `--prune` on it: they put the package's kernel back.
 
   Ruled out before the fix: access points (two, and an open network),
   power save, MAC randomization, background scans, the chip in the DTB

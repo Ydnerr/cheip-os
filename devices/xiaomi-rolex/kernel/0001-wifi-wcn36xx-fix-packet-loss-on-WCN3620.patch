@@ -1,0 +1,60 @@
+From 2ab691d10dd6833a6d5b09791b9a9cf61cf341d2 Mon Sep 17 00:00:00 2001
+From: Ydnerr <161765315+Ydnerr@users.noreply.github.com>
+Date: Fri, 18 Dec 2026 21:52:33 +0700
+Subject: [PATCH] wifi: wcn36xx: fix packet loss on WCN3620
+
+On the Xiaomi Redmi 4A (xiaomi-rolex, MSM8917, WCN3620, firmware
+CNSS-PR-4-0-412-128484-1) the phone associates and gets an address, but
+most incoming unicast packets are lost: 60-100% ping loss through a
+phone hotspot, 5-60% on a router, DNS often fails, and
+"wcn36xx: ERROR SMD_EVENT (312) not supported" repeats while connected.
+
+The WCN3610 has the same problem and the same fix (the "wifi: wcn36xx:
+Add support for WCN3610" series): send ENABLE_DYNAMIC_RA_START_RATE 0
+instead of 133 and BTC_EXECUTION_MODE 2 (PTA only). Do that for the
+WCN3620, the other chips keep their values.
+
+Tested on xiaomi-rolex with 7.1.3: 0% loss (30/30 to 1.1.1.1 and
+8.8.8.8, 40/40 with Bluetooth off); a few percent are lost while
+Bluetooth is busy, as the radios share the antenna. The device NV file
+is not needed.
+
+Link: https://gitlab.nura.eco/nura/pmaports/-/work_items/5127
+Signed-off-by: Ydnerr <161765315+Ydnerr@users.noreply.github.com>
+---
+ drivers/net/wireless/ath/wcn36xx/smd.c | 19 +++++++++++++++++--
+ 1 file changed, 17 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/net/wireless/ath/wcn36xx/smd.c b/drivers/net/wireless/ath/wcn36xx/smd.c
+index 2fb155f..91e2ce5 100644
+--- a/drivers/net/wireless/ath/wcn36xx/smd.c
++++ b/drivers/net/wireless/ath/wcn36xx/smd.c
+@@ -638,8 +638,23 @@ int wcn36xx_smd_start(struct wcn36xx *wcn)
+ 	}
+ 
+ 	for (i = 0; i < cfg_elements; i++) {
+-		ret = put_cfg_tlv_u32(wcn, &len, cfg_vals[i].cfg_id,
+-				      cfg_vals[i].value);
++		u32 value = cfg_vals[i].value;
++
++		/*
++		 * WCN3620 loses most incoming packets with the dynamic RA start
++		 * rate on and without PTA-only coexistence (as the WCN3610)
++		 */
++		if (wcn->rf_id == RF_IRIS_WCN3620 &&
++		    cfg_vals[i].cfg_id == WCN36XX_HAL_CFG_ENABLE_DYNAMIC_RA_START_RATE)
++			value = 0;
++
++		ret = put_cfg_tlv_u32(wcn, &len, cfg_vals[i].cfg_id, value);
++		if (ret)
++			goto out;
++	}
++	if (wcn->rf_id == RF_IRIS_WCN3620) {
++		ret = put_cfg_tlv_u32(wcn, &len,
++				      WCN36XX_HAL_CFG_BTC_EXECUTION_MODE, 2);
+ 		if (ret)
+ 			goto out;
+ 	}
+-- 
+2.43.0
+
