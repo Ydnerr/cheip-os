@@ -89,7 +89,10 @@ Back to MIUI: flash a stock MIUI fastboot ROM with Mi Flash.
     `linuxkms-*` backends: Skia OpenGL when the shell was built with Skia,
     else FemtoVG (also after one GPU failure, or with `femtovg` in
     `/var/lib/cheip/renderer`), the CPU after two; scale factor 2 (360
-    points wide).
+    points wide). It also tells the shell that it draws with the GPU
+    (`CHEIP_RENDERER=gpu`; these backends do not say so): without it the
+    processor copies every frame of the browser, of Android and of Linux
+    apps, and a GL app scrolls at 20 fps or less.
   - `rolex-audio.start` (`/etc/local.d`): enables the UCM profile at boot
     and follows the headphone jack (see Status).
   - `rolex-asound.conf` (`/etc/alsa/conf.d/50-rolex.conf`): what apps play
