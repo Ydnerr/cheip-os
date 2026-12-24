@@ -56,4 +56,5 @@ export PKG_CONFIG_ALLOW_CROSS=1 PKG_CONFIG_SYSROOT_DIR=$SYSROOT
 export PKG_CONFIG_LIBDIR=$SYSROOT/usr/lib/pkgconfig:$SYSROOT/usr/share/pkgconfig
 # skia-bindings: the wrappers already carry target and sysroot
 export SDKTARGETSYSROOT=$SYSROOT
+export LIBCLANG_PATH=/usr/lib/llvm-23/lib
 export BINDGEN_EXTRA_CLANG_ARGS="--target=$T --sysroot=$SYSROOT"

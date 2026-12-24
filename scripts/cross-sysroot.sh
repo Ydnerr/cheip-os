@@ -6,6 +6,10 @@ set -e
 S=$1
 A=${CHEIP_ARCH:-armv7}
 sudo apt-get update -qq && sudo apt-get install -y -qq clang lld llvm libclang-dev pkg-config ninja-build python3 file
+# Ubuntu's clang 18 can't read the C++ headers of GCC 16, which Alpine edge has
+# since 12/2026: Skia needs a newer one
+curl -fsSL https://apt.llvm.org/llvm.sh | sudo bash -s -- 23
+for c in clang clang++; do sudo ln -sf /usr/bin/$c-23 /usr/local/bin/$c; done
 M=https://dl-cdn.alpinelinux.org/alpine/edge
 curl -fsSL "$M/main/x86_64/" | grep -o 'apk-tools-static-[0-9][^"]*\.apk' | head -1 > /tmp/apkname
 curl -fsSL "$M/main/x86_64/$(cat /tmp/apkname)" | tar -xz -C /tmp sbin/apk.static 2>/dev/null || true
