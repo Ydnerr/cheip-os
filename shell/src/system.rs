@@ -1436,7 +1436,7 @@ pub fn volume() -> Option<f32> {
         // Codec digital gain (WCD9306/9302): read in dB from RX1, the slider
         // maps -40..0 dB (the summed speaker path runs 6 dB lower)
         let out = Command::new("amixer").args(["get", "RX1 Digital"]).output().ok()?;
-        return parse_db(&String::from_utf8_lossy(&out.stdout)).map(|db| db_to_level(db - HP_TOP_DB as f32));
+        return parse_db(&String::from_utf8_lossy(&out.stdout)).map(|db| db_to_level(db - hp_top_db() as f32));
     }
     if is_speaker_digital_pair(&names, &ctl) {
         if let Ok(out) = Command::new("amixer").args(["-M", "get", "Digital"]).output() {
@@ -1506,8 +1506,11 @@ pub fn db_to_level(db: f32) -> f32 {
 
 /// The top of the slider on the codec: below 0 dB, because the speaker and
 /// the headphone amplifiers distorted at full level (music crackled, 05/12).
-/// The speaker sums both channels, so it sits lower again
-const HP_TOP_DB: i32 = -4;
+/// A device whose amplifiers stay clean says so in its shell.env
+/// (CHEIP_HP_TOP_DB=0). The speaker sums both channels, so it sits lower again
+fn hp_top_db() -> i32 {
+    std::env::var("CHEIP_HP_TOP_DB").ok().and_then(|v| v.parse().ok()).unwrap_or(-4).min(0)
+}
 const SPK_TOP_DB: i32 = -12;
 
 pub fn set_volume(v: f32) {
@@ -1518,7 +1521,7 @@ pub fn set_volume(v: f32) {
         // earpiece (RX1, RX2) together, so the level does not jump when the
         // output changes. The speaker sums both channels: 6 dB less there
         let raw = level_to_db(v);
-        let d = if raw <= -84 { -84 } else { raw + HP_TOP_DB };
+        let d = if raw <= -84 { -84 } else { raw + hp_top_db() };
         let spk = if raw <= -84 { -84 } else { raw + SPK_TOP_DB };
         let spk_ctl = if ctl.starts_with("RX4") { "RX4 Digital" } else { "RX3 Digital" };
         // "--": a level like -16dB was read as options and amixer refused
