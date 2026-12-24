@@ -467,6 +467,9 @@ pub fn post(ui: &AppWindow, st: &mut State, app_id: &str, title: &str, text: &st
     if st.toggle_on("dnd") {
         return id;
     }
+    if st.live && st.screen_off && st.store.data.prefs.get("notiflight").is_none_or(|v| v == "1") {
+        sys::notif_light(true);
+    }
     if !in_app {
         shell.set_headsup(item);
         shell.set_headsup_shown(true);

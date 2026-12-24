@@ -692,6 +692,9 @@ pub fn brightness() -> Option<f32> {
 
 /// Spegne o riaccende il pannello (bl_power: 0 acceso, 4 spento)
 pub fn set_screen(on: bool) {
+    if on {
+        notif_light(false);
+    }
     if let Some(d) = backlight_dir() {
         let _ = fs::write(d.join("bl_power"), if on { "0" } else { "4" });
     }
@@ -706,6 +709,24 @@ pub fn set_key_lights(on: bool) {
         if n.contains("touchkey") || n.contains("button-backlight") || n.ends_with("kbd_backlight") {
             let max = read_trim(d.join("max_brightness")).unwrap_or_else(|| "1".into());
             let _ = fs::write(d.join("brightness"), if on { max } else { "0".into() });
+        }
+    }
+}
+
+/// The light for notifications: the LED the kernel calls a status or an
+/// indicator one. Of several colours blue, red and green tell about charging
+pub fn notif_led() -> Option<String> {
+    let names = class_dirs("leds").into_iter().filter_map(|d| Some(d.file_name()?.to_str()?.to_string()));
+    names.filter(|n| n.ends_with(":status") || n.ends_with(":indicator")).min_by_key(|n| !n.starts_with("blue"))
+}
+
+/// Blinks until the screen comes on. The kernel does the blinking (the helper
+/// sets it up), so nothing stays awake for it
+pub fn notif_light(on: bool) {
+    static LIT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    if LIT.swap(on, std::sync::atomic::Ordering::Relaxed) != on {
+        if let Some(led) = notif_led() {
+            std::thread::spawn(move || helper(&["blink", &led, if on { "on" } else { "off" }]));
         }
     }
 }

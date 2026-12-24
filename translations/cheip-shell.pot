@@ -4554,6 +4554,14 @@ msgstr ""
 msgid "Silences calls and alerts"
 msgstr ""
 
+#: shell/src/ctl_settings.rs:727
+msgid "Notification light"
+msgstr ""
+
+#: shell/src/ctl_settings.rs:727
+msgid "Blinks with the screen off when something new is there"
+msgstr ""
+
 #: shell/src/ctl_settings.rs:746
 msgid "3-button or gesture navigation"
 msgstr ""

@@ -4554,6 +4554,14 @@ msgstr "App di sistema  ·  versione %1"
 msgid "Silences calls and alerts"
 msgstr "Silenzia chiamate e avvisi"
 
+#: shell/src/ctl_settings.rs:727
+msgid "Notification light"
+msgstr "Luce di notifica"
+
+#: shell/src/ctl_settings.rs:727
+msgid "Blinks with the screen off when something new is there"
+msgstr "Lampeggia a schermo spento quando c'è qualcosa di nuovo"
+
 #: shell/src/ctl_settings.rs:746
 msgid "3-button or gesture navigation"
 msgstr "Navigazione con 3 pulsanti o con gesti"

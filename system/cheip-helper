@@ -1122,6 +1122,27 @@ PY
 		[ -x /usr/libexec/cheip/cheip-sleep ] || exit 1
 		exec /usr/libexec/cheip/cheip-sleep "$2"
 		;;
+	blink)
+		# blink LED on|off: the notification light, blinked by the kernel's
+		# timer trigger (or by the LED's own chip), then back as it was
+		case "${2:-}" in *:status|*:indicator) ;; *) echo "blink: not a notification light" >&2; exit 2 ;; esac
+		L="/sys/class/leds/${2##*/}"
+		if [ "${3:-}" = on ]; then
+			was=$(sed 's/.*\[\(.*\)\].*/\1/' "$L/trigger")
+			[ "$was" = timer ] || echo "$was $(cat "$L/brightness")" > /run/cheip-blink
+			modprobe ledtrig-timer 2>/dev/null || true
+			# three colours in one LED: all of them
+			[ ! -e "$L/multi_intensity" ] || { rgb=$(sed 's/[0-9][0-9]*/255/g' "$L/multi_intensity"); echo "$rgb" > "$L/multi_intensity"; }
+			cat "$L/max_brightness" > "$L/brightness"
+			echo timer > "$L/trigger"
+			echo 500 > "$L/delay_on"
+			echo 2000 > "$L/delay_off"
+		else
+			read -r was level < /run/cheip-blink
+			echo "$was" > "$L/trigger"
+			[ "$was" != none ] || echo "$level" > "$L/brightness"
+		fi
+		;;
 	boost)
 		mkdir -p /etc/cheip
 		case "${2:-}" in

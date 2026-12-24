@@ -722,7 +722,11 @@ fn build(ui: &AppWindow, st: &State, page: &str) -> (String, Vec<SRow>) {
         }
         "notifications" => {
             // Do Not Disturb, then every app with its own switch
-            let mut v = vec![sw("t:dnd", "Do Not Disturb", "Silences calls and alerts", t("dnd")), h("Apps")];
+            let mut v = vec![sw("t:dnd", "Do Not Disturb", "Silences calls and alerts", t("dnd"))];
+            if crate::system::notif_led().is_some() || !st.live {
+                v.push(sw("p:notiflight", "Notification light", "Blinks with the screen off when something new is there", pb(st, "notiflight", true)));
+            }
+            v.push(h("Apps"));
             for (id, name, _) in crate::controller::SYSTEM_APPS.iter().filter(|a| !crate::controller::removed(a.0)) {
                 let on = !crate::controller::notif_off(st, id);
                 // Settings speaks for the system: updates of Cheip OS, Android starting
