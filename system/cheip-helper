@@ -300,6 +300,14 @@ case "${1:-}" in
 					sed -i '/^\[properties\]/a persist.sys.window_animation_scale = 0\npersist.sys.transition_animation_scale = 0.5\npersist.sys.animator_duration_scale = 0.5\ndalvik.vm.dex2oat-threads = 2\ndalvik.vm.image-dex2oat-threads = 2\npm.dexopt.first-boot = verify\npm.dexopt.boot = verify\npm.dexopt.install = quicken' $C
 					waydroid upgrade --offline >/dev/null 2>&1
 				fi
+				# Android in the phone's language, told by the shell (it, de...).
+				# One picked in Android's own settings stays
+				L=$(printf %s "${3:-}" | tr -cd a-z)
+				if [ -f $C ] && [ -n "$L" ] && [ "$L" != "$(sed -n 's/^persist.sys.locale = //p' $C | grep . || echo en)" ]; then
+					grep -q '^\[properties\]' $C || printf '\n[properties]\n' >> $C
+					sed -i "/^persist.sys.locale/d; /^\[properties\]/a persist.sys.locale = $L" $C
+					waydroid upgrade --offline >/dev/null 2>&1
+				fi
 				# The container's device list has /dev/fuse only if it was there
 				# when it was written: with fuse as a module Android had no
 				# shared storage (#408)

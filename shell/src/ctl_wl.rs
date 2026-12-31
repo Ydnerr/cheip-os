@@ -151,7 +151,7 @@ pub fn ensure_android() {
         return;
     }
     let Some(socket) = SOCKET.lock().ok().and_then(|s| s.clone()) else { return };
-    crate::system::helper(&["android", "start"]);
+    crate::system::helper(&["android", "start", &crate::i18n::current()]);
     // its output kept for the phone report (Android not starting is hard
     // to see otherwise)
     let log = std::env::var("XDG_RUNTIME_DIR").map(|d| format!("{d}/cheip-waydroid-session.log")).unwrap_or_else(|_| "/tmp/cheip-waydroid-session.log".into());
