@@ -246,6 +246,16 @@ pub fn focus_score(w: u32, h: u32, rgba: &[u8]) -> u32 {
     (sum_diff.saturating_mul(10_000) / sum_luma) as u32
 }
 
+/// How bright a preview frame is, 0 to 1, as light and not as the numbers of the picture
+pub fn light(rgba: &[u8]) -> f32 {
+    let (mut sum, mut n) = (0u64, 0u64);
+    for p in rgba.chunks_exact(4).step_by(61) {
+        sum += (p[0] as u64 + 2 * p[1] as u64 + p[2] as u64).pow(2);
+        n += 1;
+    }
+    sum as f32 / (n.max(1) * 1020 * 1020) as f32
+}
+
 /// Degrees clockwise, plus a quarter, half or three quarter turn
 fn turned(rotation: u32, by: u32) -> u32 {
     (rotation + by % 360 / 90 * 90) % 360
@@ -534,6 +544,13 @@ mod real {
         /// For a photo with the flash: the preview has not seen its light
         pub fn colours_only(self) -> Self {
             Look { exposure: None, ..self }
+        }
+
+        /// The preview has 1/30 s a frame, a photo has more: in the dark it takes up to
+        /// three times as long, until `light` comes to what the exposure aims for
+        pub fn in_light(self, light: f32) -> Self {
+            let more = if light < 0.1 { (0.16 / light).min(3.0) } else { 1.0 };
+            Look { exposure: self.exposure.map(|(time, gain)| ((time as f32 * more) as i32, gain)), ..self }
         }
     }
 
@@ -826,6 +843,13 @@ mod tests {
     #[test]
     fn turn_leaves_a_bad_frame_alone() {
         assert_eq!(turn(4, 4, vec![1, 2, 3], 90, false), (4, 4, vec![1, 2, 3]));
+    }
+
+    #[test]
+    fn light_is_not_the_number_in_the_picture() {
+        assert_eq!((super::light(&[0; 400]), super::light(&[255; 400]), super::light(&[])), (0.0, 1.0, 0.0));
+        // half the number is a quarter of the light
+        assert!((super::light(&[128; 400]) - 0.25).abs() < 0.01);
     }
 
     #[test]

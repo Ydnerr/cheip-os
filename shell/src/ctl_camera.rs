@@ -326,7 +326,8 @@ fn take_photo(ui: &AppWindow, s: &mut St) {
     }
     // the next photo comes before the new preview has settled: the last look still holds
     if let Some(p) = s.preview.as_ref().filter(|p| p.elapsed() > Duration::from_secs(3)) {
-        s.look = p.look();
+        let light = c.get_frame().to_rgba8().map_or(1.0, |f| camera::light(f.as_bytes()));
+        s.look = p.look().map(|l| l.in_light(light));
     }
     let look = s.look.map(|l| if flash { l.colours_only() } else { l });
     stop_preview(s);

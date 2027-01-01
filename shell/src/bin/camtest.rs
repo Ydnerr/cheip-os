@@ -32,7 +32,8 @@ fn main() {
                 let frames = n.load(Ordering::Relaxed);
                 print!("cam{i} preview: {frames} frames in {:.1} s", t.elapsed().as_secs_f32());
                 if let Some((w, h, d)) = last.lock().unwrap().take() {
-                    print!(" last {w}x{h}");
+                    look = look.map(|l| l.in_light(camera::light(&d)));
+                    print!(" last {w}x{h} light {:.3}", camera::light(&d));
                     if let Some(img) = image::RgbaImage::from_raw(w, h, d) {
                         let _ = img.save(out.join(format!("camtest-prev{i}.png")));
                     }
