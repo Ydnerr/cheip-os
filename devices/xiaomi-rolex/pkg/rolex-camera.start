@@ -1,0 +1,17 @@
+#!/bin/sh
+# Redmi 4A: some have an S5K3L2 and not the OV13850 of the device tree behind,
+# and the kernel gives no camera at all, the front one neither, while one of
+# the tree does not answer. After three tries the rear one goes out of it
+# (rolex-camera-dtb), and the front one is back at the next start.
+(
+	for i in 1 2 3; do
+		sleep 10
+		c=$(grep -lx ov13850 /sys/bus/i2c/devices/*/name) || exit 0
+		c=${c%/name}
+		[ ! -e "$c/driver" ] || exit 0
+		echo "${c##*/}" > /sys/bus/i2c/drivers/ov13850/bind && exit 0
+	done
+	touch /var/lib/cheip/rolex-no-rear-camera
+	/usr/libexec/cheip/rolex-camera-dtb
+) > /dev/null 2>&1 &
+exit 0

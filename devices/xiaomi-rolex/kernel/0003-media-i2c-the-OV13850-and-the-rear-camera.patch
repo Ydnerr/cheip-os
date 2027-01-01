@@ -1,0 +1,823 @@
+From 599ae3722e4a99faeccf4e98f97d85e6462d4d28 Mon Sep 17 00:00:00 2001
+From: Ydnerr <161765315+Ydnerr@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 20:10:07 +0700
+Subject: [PATCH] media: i2c: the OV13850, and the rear camera of the Redmi 4A
+
+The rear camera of the Xiaomi Redmi 4A (rolex) is an OmniVision OV13850,
+13 megapixels on two lanes, which has no driver in Linux. This one has two
+sizes: 2112x1568 (binned, 30 pictures a second) and 4224x3136 (7.5). The
+register values are the ones of Rockchip's driver, for both revisions of the
+chip. Exposure, gain, blanking and a test pattern can be set.
+
+The power and the pins in the device tree are the ones of Xiaomi's: clock 0
+at 24 MHz, reset on GPIO 35, standby on GPIO 36, supplies L22, L23 and L6,
+CSIPHY 0. The lens motor beside it is a DW9714 at 0x0c on L17.
+
+Not sent upstream yet.
+---
+ .../boot/dts/qcom/msm8917-xiaomi-rolex.dts    |  54 ++
+ drivers/media/i2c/Kconfig                     |  10 +
+ drivers/media/i2c/Makefile                    |   1 +
+ drivers/media/i2c/ov13850.c                   | 680 ++++++++++++++++++
+ 4 files changed, 745 insertions(+)
+ create mode 100644 drivers/media/i2c/ov13850.c
+
+diff --git a/arch/arm64/boot/dts/qcom/msm8917-xiaomi-rolex.dts b/arch/arm64/boot/dts/qcom/msm8917-xiaomi-rolex.dts
+index bc4236f..107ddc4 100644
+--- a/arch/arm64/boot/dts/qcom/msm8917-xiaomi-rolex.dts
++++ b/arch/arm64/boot/dts/qcom/msm8917-xiaomi-rolex.dts
+@@ -19,6 +19,16 @@
+ 	status = "okay";
+ 
+ 	ports {
++		port@0 {
++			reg = <0>;
++
++			csiphy0_ep: endpoint {
++				clock-lanes = <7>;
++				data-lanes = <0 1>;
++				remote-endpoint = <&rear_cam_ep>;
++			};
++		};
++
+ 		port@1 {
+ 			reg = <1>;
+ 
+@@ -39,6 +49,43 @@
+ };
+ 
+ &cci_i2c0 {
++	rear_cam_lens: camera-lens@c {
++		compatible = "dongwoon,dw9714";
++		reg = <0x0c>;
++		vcc-supply = <&pm8937_l17>;
++	};
++
++	camera-sensor@10 {
++		compatible = "ovti,ov13850";
++
++		reg = <0x10>;
++
++		clocks = <&gcc GCC_CAMSS_MCLK0_CLK>;
++		assigned-clocks = <&gcc MCLK0_CLK_SRC>;
++		assigned-clock-rates = <24000000>;
++
++		pinctrl-0 = <&cam_sensor_rear_default>, <&camss_mclk0_default>;
++		pinctrl-names = "default";
++
++		reset-gpios = <&tlmm 35 GPIO_ACTIVE_LOW>;
++		powerdown-gpios = <&tlmm 36 GPIO_ACTIVE_LOW>;
++
++		avdd-supply = <&pm8937_l22>;
++		dvdd-supply = <&pm8937_l23>;
++		dovdd-supply = <&pm8937_l6>;
++		lens-focus = <&rear_cam_lens>;
++		orientation = <1>;
++		rotation = <90>;
++
++		port {
++			rear_cam_ep: endpoint {
++				data-lanes = <0 1>;
++				remote-endpoint = <&csiphy0_ep>;
++				link-frequencies = /bits/ 64 <300000000>;
++			};
++		};
++	};
++
+ 	camera-sensor@36 {
+ 		compatible = "ovti,ov5675";
+ 
+@@ -88,4 +135,11 @@
+ 		drive-strength = <2>;
+ 		bias-disable;
+ 	};
++
++	cam_sensor_rear_default: cam-sensor-rear-default-state {
++		pins = "gpio35", "gpio36";
++		function = "gpio";
++		drive-strength = <2>;
++		bias-disable;
++	};
+ };
+diff --git a/drivers/media/i2c/Kconfig b/drivers/media/i2c/Kconfig
+index 924a46f..c67d123 100644
+--- a/drivers/media/i2c/Kconfig
++++ b/drivers/media/i2c/Kconfig
+@@ -453,6 +453,16 @@ config VIDEO_OV08X40
+ 	  To compile this driver as a module, choose M here: the
+ 	  module will be called ov08x40.
+ 
++config VIDEO_OV13850
++	tristate "OmniVision OV13850 sensor support"
++	select V4L2_CCI_I2C
++	help
++	  This is a Video4Linux2 sensor driver for the OmniVision
++	  OV13850 camera.
++
++	  To compile this driver as a module, choose M here: the
++	  module will be called ov13850.
++
+ config VIDEO_OV13858
+ 	tristate "OmniVision OV13858 sensor support"
+ 	help
+diff --git a/drivers/media/i2c/Makefile b/drivers/media/i2c/Makefile
+index d6f5cec..385da40 100644
+--- a/drivers/media/i2c/Makefile
++++ b/drivers/media/i2c/Makefile
+@@ -92,6 +92,7 @@ obj-$(CONFIG_VIDEO_OV02C10) += ov02c10.o
+ obj-$(CONFIG_VIDEO_OV02E10) += ov02e10.o
+ obj-$(CONFIG_VIDEO_OV08D10) += ov08d10.o
+ obj-$(CONFIG_VIDEO_OV08X40) += ov08x40.o
++obj-$(CONFIG_VIDEO_OV13850) += ov13850.o
+ obj-$(CONFIG_VIDEO_OV13858) += ov13858.o
+ obj-$(CONFIG_VIDEO_OV13B10) += ov13b10.o
+ obj-$(CONFIG_VIDEO_OV2640) += ov2640.o
+diff --git a/drivers/media/i2c/ov13850.c b/drivers/media/i2c/ov13850.c
+new file mode 100644
+index 0000000..6558ee0
+--- /dev/null
++++ b/drivers/media/i2c/ov13850.c
+@@ -0,0 +1,680 @@
++// SPDX-License-Identifier: GPL-2.0
++/*
++ * OmniVision OV13850, 13 megapixels
++ *
++ * The register values are the ones of Rockchip's driver,
++ * Copyright (C) 2017 Fuzhou Rockchip Electronics Co., Ltd.
++ */
++
++#include <linux/clk.h>
++#include <linux/delay.h>
++#include <linux/gpio/consumer.h>
++#include <linux/i2c.h>
++#include <linux/module.h>
++#include <linux/pm_runtime.h>
++#include <linux/regulator/consumer.h>
++#include <linux/units.h>
++
++#include <media/v4l2-cci.h>
++#include <media/v4l2-ctrls.h>
++#include <media/v4l2-fwnode.h>
++#include <media/v4l2-subdev.h>
++
++#define OV13850_REG_MODE	CCI_REG8(0x0100)
++#define OV13850_REG_CHIP_ID	CCI_REG16(0x300a)
++#define OV13850_CHIP_ID		0xd850
++#define OV13850_REG_REVISION	CCI_REG8(0x302a)
++#define OV13850_R2A		0xb2
++#define OV13850_REG_EXPOSURE	CCI_REG24(0x3500)
++#define OV13850_REG_GAIN	CCI_REG16(0x350a)
++#define OV13850_REG_VTS		CCI_REG16(0x380e)
++#define OV13850_VTS_MAX		0x7fff
++#define OV13850_REG_PATTERN	CCI_REG8(0x5e00)
++
++#define OV13850_XVCLK		(24 * HZ_PER_MHZ)
++#define OV13850_LANES		2
++#define OV13850_LINK_FREQ	(300 * HZ_PER_MHZ)
++/* two bits a clock on each lane, ten bits a pixel */
++#define OV13850_PIXEL_RATE	(OV13850_LINK_FREQ * 2 * OV13850_LANES / 10)
++#define OV13850_CODE		MEDIA_BUS_FMT_SBGGR10_1X10
++
++static const struct cci_reg_sequence ov13850_common_regs[] = {
++	{ CCI_REG8(0x0102), 0x01 }, { CCI_REG8(0x0301), 0x00 },
++	{ CCI_REG8(0x030a), 0x00 }, { CCI_REG8(0x300f), 0x11 },
++	{ CCI_REG8(0x3010), 0x01 }, { CCI_REG8(0x3011), 0x76 },
++	{ CCI_REG8(0x3012), 0x21 }, { CCI_REG8(0x3013), 0x12 },
++	{ CCI_REG8(0x3014), 0x11 }, { CCI_REG8(0x301f), 0x03 },
++	{ CCI_REG8(0x3106), 0x00 }, { CCI_REG8(0x3210), 0x47 },
++	{ CCI_REG8(0x3506), 0x00 }, { CCI_REG8(0x3507), 0x02 },
++	{ CCI_REG8(0x3508), 0x00 }, { CCI_REG8(0x350e), 0x00 },
++	{ CCI_REG8(0x350f), 0x10 }, { CCI_REG8(0x3601), 0xfc },
++	{ CCI_REG8(0x3602), 0x02 }, { CCI_REG8(0x360b), 0x91 },
++	{ CCI_REG8(0x3611), 0x10 }, { CCI_REG8(0x3613), 0x33 },
++	{ CCI_REG8(0x3641), 0x02 }, { CCI_REG8(0x3660), 0x82 },
++	{ CCI_REG8(0x3667), 0xa0 }, { CCI_REG8(0x3668), 0x54 },
++	{ CCI_REG8(0x3702), 0x40 }, { CCI_REG8(0x3703), 0x44 },
++	{ CCI_REG8(0x3704), 0x2c }, { CCI_REG8(0x3707), 0x44 },
++	{ CCI_REG8(0x3708), 0x3c }, { CCI_REG8(0x3709), 0x1f },
++	{ CCI_REG8(0x370b), 0x3c }, { CCI_REG8(0x3710), 0x28 },
++	{ CCI_REG8(0x3716), 0x03 }, { CCI_REG8(0x3718), 0x10 },
++	{ CCI_REG8(0x371c), 0xfc }, { CCI_REG8(0x3722), 0x84 },
++	{ CCI_REG8(0x3728), 0x40 }, { CCI_REG8(0x3760), 0x13 },
++	{ CCI_REG8(0x3767), 0x24 }, { CCI_REG8(0x3768), 0x06 },
++	{ CCI_REG8(0x3769), 0x45 }, { CCI_REG8(0x376c), 0x23 },
++	{ CCI_REG8(0x3800), 0x00 }, { CCI_REG8(0x3802), 0x00 },
++	{ CCI_REG8(0x3803), 0x04 }, { CCI_REG8(0x3804), 0x10 },
++	{ CCI_REG8(0x3806), 0x0c }, { CCI_REG8(0x3807), 0x4b },
++	{ CCI_REG8(0x380c), 0x12 }, { CCI_REG8(0x380d), 0xc0 },
++	{ CCI_REG8(0x3810), 0x00 }, { CCI_REG8(0x3811), 0x04 },
++	{ CCI_REG8(0x3812), 0x00 }, { CCI_REG8(0x3834), 0x00 },
++	{ CCI_REG8(0x3835), 0x1c }, { CCI_REG8(0x3d84), 0x00 },
++	{ CCI_REG8(0x3d85), 0x17 }, { CCI_REG8(0x3d8c), 0x73 },
++	{ CCI_REG8(0x3d8d), 0xbf }, { CCI_REG8(0x4000), 0xf1 },
++	{ CCI_REG8(0x4001), 0x00 }, { CCI_REG8(0x400b), 0x0c },
++	{ CCI_REG8(0x4011), 0x00 }, { CCI_REG8(0x401a), 0x00 },
++	{ CCI_REG8(0x401b), 0x00 }, { CCI_REG8(0x401c), 0x00 },
++	{ CCI_REG8(0x401d), 0x00 }, { CCI_REG8(0x4028), 0x00 },
++	{ CCI_REG8(0x4029), 0x02 }, { CCI_REG8(0x402a), 0x04 },
++	{ CCI_REG8(0x402b), 0x08 }, { CCI_REG8(0x402c), 0x02 },
++	{ CCI_REG8(0x402d), 0x02 }, { CCI_REG8(0x402e), 0x0c },
++	{ CCI_REG8(0x402f), 0x08 }, { CCI_REG8(0x403d), 0x2c },
++	{ CCI_REG8(0x403f), 0x7f }, { CCI_REG8(0x4500), 0x82 },
++	{ CCI_REG8(0x4602), 0x22 }, { CCI_REG8(0x4800), 0x24 },
++	{ CCI_REG8(0x4d00), 0x04 }, { CCI_REG8(0x4d01), 0x42 },
++	{ CCI_REG8(0x4d02), 0xd1 }, { CCI_REG8(0x4d03), 0x90 },
++	{ CCI_REG8(0x4d04), 0x66 }, { CCI_REG8(0x4d05), 0x65 },
++	{ CCI_REG8(0x5000), 0x0e }, { CCI_REG8(0x5001), 0x01 },
++	{ CCI_REG8(0x5002), 0x07 }, { CCI_REG8(0x5013), 0x40 },
++	{ CCI_REG8(0x501c), 0x00 }, { CCI_REG8(0x501d), 0x10 },
++	{ CCI_REG8(0x5400), 0x00 }, { CCI_REG8(0x5402), 0x00 },
++	{ CCI_REG8(0x5403), 0x00 }, { CCI_REG8(0x5404), 0x00 },
++	{ CCI_REG8(0x540c), 0x05 }, { CCI_REG8(0x5b00), 0x00 },
++	{ CCI_REG8(0x5b01), 0x00 }, { CCI_REG8(0x5b02), 0x01 },
++	{ CCI_REG8(0x5b03), 0xff }, { CCI_REG8(0x5b04), 0x02 },
++	{ CCI_REG8(0x5b05), 0x6c }, { CCI_REG8(0x5b09), 0x02 },
++	{ CCI_REG8(0x5e10), 0x1c },
++};
++
++static const struct cci_reg_sequence ov13850_r1a_regs[] = {
++	{ CCI_REG8(0x0300), 0x00 }, { CCI_REG8(0x0302), 0x32 },
++	{ CCI_REG8(0x0303), 0x01 }, { CCI_REG8(0x3015), 0xc0 },
++	{ CCI_REG8(0x3600), 0x40 }, { CCI_REG8(0x3603), 0x48 },
++	{ CCI_REG8(0x3604), 0xa5 }, { CCI_REG8(0x3605), 0x9f },
++	{ CCI_REG8(0x3607), 0x00 }, { CCI_REG8(0x360a), 0x40 },
++	{ CCI_REG8(0x360c), 0x49 }, { CCI_REG8(0x360f), 0x8a },
++	{ CCI_REG8(0x3615), 0x08 }, { CCI_REG8(0x3669), 0x40 },
++	{ CCI_REG8(0x3705), 0x24 }, { CCI_REG8(0x3706), 0x50 },
++	{ CCI_REG8(0x3719), 0x08 }, { CCI_REG8(0x3720), 0x66 },
++	{ CCI_REG8(0x3761), 0x34 }, { CCI_REG8(0x4501), 0x38 },
++	{ CCI_REG8(0x4837), 0x1b }, { CCI_REG8(0x5242), 0x00 },
++	{ CCI_REG8(0x5243), 0xb8 }, { CCI_REG8(0x5244), 0x00 },
++	{ CCI_REG8(0x5245), 0xf9 }, { CCI_REG8(0x5246), 0x00 },
++	{ CCI_REG8(0x5247), 0xf6 }, { CCI_REG8(0x5248), 0x00 },
++	{ CCI_REG8(0x5249), 0xa6 }, { CCI_REG8(0x5300), 0xfc },
++	{ CCI_REG8(0x5301), 0xdf }, { CCI_REG8(0x5302), 0x3f },
++	{ CCI_REG8(0x5303), 0x08 }, { CCI_REG8(0x5304), 0x0c },
++	{ CCI_REG8(0x5305), 0x10 }, { CCI_REG8(0x5306), 0x20 },
++	{ CCI_REG8(0x5307), 0x40 }, { CCI_REG8(0x5308), 0x08 },
++	{ CCI_REG8(0x5309), 0x08 }, { CCI_REG8(0x530a), 0x02 },
++	{ CCI_REG8(0x530b), 0x01 }, { CCI_REG8(0x530c), 0x01 },
++	{ CCI_REG8(0x530d), 0x0c }, { CCI_REG8(0x530e), 0x02 },
++	{ CCI_REG8(0x530f), 0x01 }, { CCI_REG8(0x5310), 0x01 },
++};
++
++static const struct cci_reg_sequence ov13850_r2a_regs[] = {
++	{ CCI_REG8(0x0300), 0x01 }, { CCI_REG8(0x0302), 0x28 },
++	{ CCI_REG8(0x0303), 0x00 }, { CCI_REG8(0x351a), 0x00 },
++	{ CCI_REG8(0x351b), 0x10 }, { CCI_REG8(0x351c), 0x00 },
++	{ CCI_REG8(0x351d), 0x20 }, { CCI_REG8(0x351e), 0x00 },
++	{ CCI_REG8(0x351f), 0x40 }, { CCI_REG8(0x3520), 0x00 },
++	{ CCI_REG8(0x3521), 0x80 }, { CCI_REG8(0x3600), 0xc0 },
++	{ CCI_REG8(0x3603), 0x78 }, { CCI_REG8(0x3604), 0xb1 },
++	{ CCI_REG8(0x3605), 0xb5 }, { CCI_REG8(0x3606), 0x73 },
++	{ CCI_REG8(0x3607), 0x07 }, { CCI_REG8(0x3609), 0x40 },
++	{ CCI_REG8(0x360a), 0x30 }, { CCI_REG8(0x360c), 0x09 },
++	{ CCI_REG8(0x360f), 0x02 }, { CCI_REG8(0x3615), 0x0c },
++	{ CCI_REG8(0x3616), 0x0e }, { CCI_REG8(0x3669), 0x00 },
++	{ CCI_REG8(0x366a), 0x3f }, { CCI_REG8(0x3705), 0x01 },
++	{ CCI_REG8(0x3706), 0x15 }, { CCI_REG8(0x3719), 0x0c },
++	{ CCI_REG8(0x371a), 0x08 }, { CCI_REG8(0x3720), 0x55 },
++	{ CCI_REG8(0x372b), 0x02 }, { CCI_REG8(0x372e), 0x22 },
++	{ CCI_REG8(0x3730), 0x00 }, { CCI_REG8(0x3731), 0x00 },
++	{ CCI_REG8(0x3732), 0x00 }, { CCI_REG8(0x3733), 0x00 },
++	{ CCI_REG8(0x3748), 0x00 }, { CCI_REG8(0x3761), 0x33 },
++	{ CCI_REG8(0x3762), 0x86 }, { CCI_REG8(0x3763), 0x16 },
++	{ CCI_REG8(0x376f), 0x80 }, { CCI_REG8(0x3773), 0x06 },
++	{ CCI_REG8(0x3823), 0x00 }, { CCI_REG8(0x3826), 0x00 },
++	{ CCI_REG8(0x3827), 0x02 }, { CCI_REG8(0x4006), 0x04 },
++	{ CCI_REG8(0x4007), 0x04 }, { CCI_REG8(0x4041), 0x07 },
++	{ CCI_REG8(0x4501), 0x3c }, { CCI_REG8(0x458b), 0x00 },
++	{ CCI_REG8(0x459c), 0x00 }, { CCI_REG8(0x459d), 0x00 },
++	{ CCI_REG8(0x459e), 0x00 }, { CCI_REG8(0x4837), 0x19 },
++	{ CCI_REG8(0x4d0b), 0x00 }, { CCI_REG8(0x510f), 0xfc },
++	{ CCI_REG8(0x5110), 0xf0 }, { CCI_REG8(0x5111), 0x10 },
++	{ CCI_REG8(0x536d), 0x02 }, { CCI_REG8(0x536e), 0x67 },
++	{ CCI_REG8(0x536f), 0x01 }, { CCI_REG8(0x5370), 0x4c },
++	{ CCI_REG8(0x5501), 0x00 },
++};
++
++static const struct cci_reg_sequence ov13850_2112x1568_regs[] = {
++	{ CCI_REG8(0x3612), 0x27 }, { CCI_REG8(0x370a), 0x26 },
++	{ CCI_REG8(0x372a), 0x00 }, { CCI_REG8(0x372f), 0x90 },
++	{ CCI_REG8(0x3801), 0x08 }, { CCI_REG8(0x3805), 0x97 },
++	{ CCI_REG8(0x3808), 0x08 }, { CCI_REG8(0x3809), 0x40 },
++	{ CCI_REG8(0x380a), 0x06 }, { CCI_REG8(0x380b), 0x20 },
++	{ CCI_REG8(0x3813), 0x02 }, { CCI_REG8(0x3814), 0x31 },
++	{ CCI_REG8(0x3815), 0x31 }, { CCI_REG8(0x3820), 0x02 },
++	{ CCI_REG8(0x3821), 0x05 }, { CCI_REG8(0x3836), 0x08 },
++	{ CCI_REG8(0x3837), 0x02 }, { CCI_REG8(0x4020), 0x00 },
++	{ CCI_REG8(0x4021), 0xe4 }, { CCI_REG8(0x4022), 0x07 },
++	{ CCI_REG8(0x4023), 0x5f }, { CCI_REG8(0x4024), 0x08 },
++	{ CCI_REG8(0x4025), 0x44 }, { CCI_REG8(0x4026), 0x08 },
++	{ CCI_REG8(0x4027), 0x47 }, { CCI_REG8(0x4601), 0x04 },
++	{ CCI_REG8(0x4603), 0x01 }, { CCI_REG8(0x5401), 0x61 },
++	{ CCI_REG8(0x5405), 0x40 },
++};
++
++static const struct cci_reg_sequence ov13850_4224x3136_regs[] = {
++	{ CCI_REG8(0x3612), 0x2f }, { CCI_REG8(0x370a), 0x24 },
++	{ CCI_REG8(0x372a), 0x04 }, { CCI_REG8(0x372f), 0xa0 },
++	{ CCI_REG8(0x3801), 0x0c }, { CCI_REG8(0x3805), 0x93 },
++	{ CCI_REG8(0x3808), 0x10 }, { CCI_REG8(0x3809), 0x80 },
++	{ CCI_REG8(0x380a), 0x0c }, { CCI_REG8(0x380b), 0x40 },
++	{ CCI_REG8(0x3813), 0x04 }, { CCI_REG8(0x3814), 0x11 },
++	{ CCI_REG8(0x3815), 0x11 }, { CCI_REG8(0x3820), 0x00 },
++	{ CCI_REG8(0x3821), 0x04 }, { CCI_REG8(0x3836), 0x04 },
++	{ CCI_REG8(0x3837), 0x01 }, { CCI_REG8(0x4020), 0x02 },
++	{ CCI_REG8(0x4021), 0x4c }, { CCI_REG8(0x4022), 0x0e },
++	{ CCI_REG8(0x4023), 0x37 }, { CCI_REG8(0x4024), 0x0f },
++	{ CCI_REG8(0x4025), 0x1c }, { CCI_REG8(0x4026), 0x0f },
++	{ CCI_REG8(0x4027), 0x1f }, { CCI_REG8(0x4601), 0x87 },
++	{ CCI_REG8(0x4603), 0x00 }, { CCI_REG8(0x5401), 0x71 },
++	{ CCI_REG8(0x5405), 0x80 },
++};
++
++struct ov13850_mode {
++	u32 width;
++	u32 height;
++	u32 hts;	/* in pixels of OV13850_PIXEL_RATE */
++	u32 vts;
++	const struct cci_reg_sequence *regs;
++	u32 num_regs;
++};
++
++static const struct ov13850_mode ov13850_modes[] = {
++	{	/* 2x2 binned, 30 pictures a second */
++		2112, 1568, 2400, 1664,
++		ov13850_2112x1568_regs, ARRAY_SIZE(ov13850_2112x1568_regs),
++	}, {	/* 7.5 pictures a second */
++		4224, 3136, 4800, 3328,
++		ov13850_4224x3136_regs, ARRAY_SIZE(ov13850_4224x3136_regs),
++	},
++};
++
++static const s64 ov13850_link_freqs[] = { OV13850_LINK_FREQ };
++
++static const char * const ov13850_patterns[] = { "Disabled", "Color Bars" };
++
++static const char * const ov13850_supplies[] = { "avdd", "dovdd", "dvdd" };
++
++struct ov13850 {
++	struct v4l2_subdev sd;
++	struct media_pad pad;
++	struct v4l2_ctrl_handler ctrls;
++	struct v4l2_ctrl *exposure;
++	struct v4l2_ctrl *hblank;
++	struct v4l2_ctrl *vblank;
++	struct regmap *regmap;
++	struct clk *xvclk;
++	struct gpio_desc *reset;
++	struct gpio_desc *powerdown;
++	struct regulator_bulk_data supplies[ARRAY_SIZE(ov13850_supplies)];
++};
++
++static struct ov13850 *to_ov13850(struct v4l2_subdev *sd)
++{
++	return container_of(sd, struct ov13850, sd);
++}
++
++static const struct ov13850_mode *ov13850_mode(u32 width, u32 height)
++{
++	return v4l2_find_nearest_size(ov13850_modes, ARRAY_SIZE(ov13850_modes),
++				      width, height, width, height);
++}
++
++static int ov13850_set_ctrl(struct v4l2_ctrl *ctrl)
++{
++	struct ov13850 *ov = container_of(ctrl->handler, struct ov13850, ctrls);
++	struct device *dev = ov->sd.dev;
++	struct v4l2_subdev_state *state;
++	int ret = 0;
++	u32 height;
++
++	state = v4l2_subdev_get_locked_active_state(&ov->sd);
++	height = v4l2_subdev_state_get_format(state, 0)->height;
++
++	if (ctrl->id == V4L2_CID_VBLANK) {
++		ret = __v4l2_ctrl_modify_range(ov->exposure,
++					       ov->exposure->minimum,
++					       height + ctrl->val - 16, 1,
++					       ov->exposure->default_value);
++		if (ret)
++			return ret;
++	}
++
++	if (!pm_runtime_get_if_in_use(dev))
++		return 0;
++
++	switch (ctrl->id) {
++	case V4L2_CID_EXPOSURE:
++		/* in sixteenths of a line */
++		cci_write(ov->regmap, OV13850_REG_EXPOSURE, ctrl->val << 4, &ret);
++		break;
++	case V4L2_CID_ANALOGUE_GAIN:
++		cci_write(ov->regmap, OV13850_REG_GAIN, ctrl->val, &ret);
++		break;
++	case V4L2_CID_VBLANK:
++		cci_write(ov->regmap, OV13850_REG_VTS, height + ctrl->val, &ret);
++		break;
++	case V4L2_CID_TEST_PATTERN:
++		cci_write(ov->regmap, OV13850_REG_PATTERN, ctrl->val << 7, &ret);
++		break;
++	}
++
++	pm_runtime_put(dev);
++	return ret;
++}
++
++static const struct v4l2_ctrl_ops ov13850_ctrl_ops = {
++	.s_ctrl = ov13850_set_ctrl,
++};
++
++static int ov13850_init_ctrls(struct ov13850 *ov)
++{
++	const struct ov13850_mode *mode = &ov13850_modes[0];
++	const struct v4l2_ctrl_ops *ops = &ov13850_ctrl_ops;
++	struct v4l2_ctrl_handler *hdl = &ov->ctrls;
++	struct v4l2_fwnode_device_properties props;
++	u32 blank = mode->vts - mode->height;
++	struct v4l2_ctrl *link_freq;
++	int ret;
++
++	ret = v4l2_fwnode_device_parse(ov->sd.dev, &props);
++	if (ret)
++		return ret;
++
++	v4l2_ctrl_handler_init(hdl, 9);
++	link_freq = v4l2_ctrl_new_int_menu(hdl, NULL, V4L2_CID_LINK_FREQ, 0, 0,
++					   ov13850_link_freqs);
++	if (link_freq)
++		link_freq->flags |= V4L2_CTRL_FLAG_READ_ONLY;
++	v4l2_ctrl_new_std(hdl, NULL, V4L2_CID_PIXEL_RATE, OV13850_PIXEL_RATE,
++			  OV13850_PIXEL_RATE, 1, OV13850_PIXEL_RATE);
++	ov->hblank = v4l2_ctrl_new_std(hdl, NULL, V4L2_CID_HBLANK,
++				       mode->hts - mode->width,
++				       mode->hts - mode->width, 1,
++				       mode->hts - mode->width);
++	if (ov->hblank)
++		ov->hblank->flags |= V4L2_CTRL_FLAG_READ_ONLY;
++	ov->vblank = v4l2_ctrl_new_std(hdl, ops, V4L2_CID_VBLANK, blank,
++				       OV13850_VTS_MAX - mode->height, 1, blank);
++	ov->exposure = v4l2_ctrl_new_std(hdl, ops, V4L2_CID_EXPOSURE, 2,
++					 mode->vts - 16, 1, 1536);
++	/* in sixteenths */
++	v4l2_ctrl_new_std(hdl, ops, V4L2_CID_ANALOGUE_GAIN, 16, 248, 1, 16);
++	v4l2_ctrl_new_std_menu_items(hdl, ops, V4L2_CID_TEST_PATTERN,
++				     ARRAY_SIZE(ov13850_patterns) - 1, 0, 0,
++				     ov13850_patterns);
++	v4l2_ctrl_new_fwnode_properties(hdl, ops, &props);
++
++	ov->sd.ctrl_handler = hdl;
++	return hdl->error;
++}
++
++static int ov13850_enable_streams(struct v4l2_subdev *sd,
++				  struct v4l2_subdev_state *state, u32 pad,
++				  u64 streams_mask)
++{
++	struct v4l2_mbus_framefmt *fmt = v4l2_subdev_state_get_format(state, 0);
++	const struct ov13850_mode *mode = ov13850_mode(fmt->width, fmt->height);
++	struct ov13850 *ov = to_ov13850(sd);
++	u64 revision = 0;
++	int ret;
++
++	ret = pm_runtime_resume_and_get(sd->dev);
++	if (ret)
++		return ret;
++
++	cci_multi_reg_write(ov->regmap, ov13850_common_regs,
++			    ARRAY_SIZE(ov13850_common_regs), &ret);
++	cci_read(ov->regmap, OV13850_REG_REVISION, &revision, &ret);
++	if (revision == OV13850_R2A)
++		cci_multi_reg_write(ov->regmap, ov13850_r2a_regs,
++				    ARRAY_SIZE(ov13850_r2a_regs), &ret);
++	else
++		cci_multi_reg_write(ov->regmap, ov13850_r1a_regs,
++				    ARRAY_SIZE(ov13850_r1a_regs), &ret);
++	cci_multi_reg_write(ov->regmap, mode->regs, mode->num_regs, &ret);
++	if (!ret)
++		ret = __v4l2_ctrl_handler_setup(sd->ctrl_handler);
++	cci_write(ov->regmap, OV13850_REG_MODE, 1, &ret);
++	if (ret)
++		pm_runtime_put(sd->dev);
++
++	return ret;
++}
++
++static int ov13850_disable_streams(struct v4l2_subdev *sd,
++				   struct v4l2_subdev_state *state, u32 pad,
++				   u64 streams_mask)
++{
++	/* it loses its power anyway */
++	cci_write(to_ov13850(sd)->regmap, OV13850_REG_MODE, 0, NULL);
++	pm_runtime_put(sd->dev);
++	return 0;
++}
++
++static int ov13850_enum_mbus_code(struct v4l2_subdev *sd,
++				  struct v4l2_subdev_state *state,
++				  struct v4l2_subdev_mbus_code_enum *code)
++{
++	if (code->index)
++		return -EINVAL;
++
++	code->code = OV13850_CODE;
++	return 0;
++}
++
++static int ov13850_enum_frame_size(struct v4l2_subdev *sd,
++				   struct v4l2_subdev_state *state,
++				   struct v4l2_subdev_frame_size_enum *fse)
++{
++	if (fse->index >= ARRAY_SIZE(ov13850_modes) || fse->code != OV13850_CODE)
++		return -EINVAL;
++
++	fse->min_width = ov13850_modes[fse->index].width;
++	fse->max_width = fse->min_width;
++	fse->min_height = ov13850_modes[fse->index].height;
++	fse->max_height = fse->min_height;
++	return 0;
++}
++
++static int ov13850_set_fmt(struct v4l2_subdev *sd,
++			   struct v4l2_subdev_state *state,
++			   struct v4l2_subdev_format *fmt)
++{
++	const struct ov13850_mode *mode = ov13850_mode(fmt->format.width,
++						       fmt->format.height);
++	struct ov13850 *ov = to_ov13850(sd);
++	u32 blank = mode->vts - mode->height;
++
++	if (fmt->which == V4L2_SUBDEV_FORMAT_ACTIVE &&
++	    media_entity_is_streaming(&sd->entity))
++		return -EBUSY;
++
++	fmt->format = (struct v4l2_mbus_framefmt) {
++		.width = mode->width,
++		.height = mode->height,
++		.code = OV13850_CODE,
++		.field = V4L2_FIELD_NONE,
++		.colorspace = V4L2_COLORSPACE_RAW,
++		.quantization = V4L2_QUANTIZATION_FULL_RANGE,
++		.xfer_func = V4L2_XFER_FUNC_NONE,
++	};
++	*v4l2_subdev_state_get_format(state, 0) = fmt->format;
++
++	if (fmt->which == V4L2_SUBDEV_FORMAT_ACTIVE) {
++		__v4l2_ctrl_modify_range(ov->hblank, mode->hts - mode->width,
++					 mode->hts - mode->width, 1,
++					 mode->hts - mode->width);
++		__v4l2_ctrl_modify_range(ov->vblank, blank,
++					 OV13850_VTS_MAX - mode->height, 1,
++					 blank);
++		__v4l2_ctrl_s_ctrl(ov->vblank, blank);
++		__v4l2_ctrl_modify_range(ov->exposure, 2, mode->vts - 16, 1, 1536);
++	}
++	return 0;
++}
++
++static int ov13850_get_selection(struct v4l2_subdev *sd,
++				 struct v4l2_subdev_state *state,
++				 struct v4l2_subdev_selection *sel)
++{
++	switch (sel->target) {
++	case V4L2_SEL_TGT_NATIVE_SIZE:
++		sel->r = (struct v4l2_rect) { 0, 0, 4256, 3152 };
++		return 0;
++	/* every mode reads the whole array */
++	case V4L2_SEL_TGT_CROP:
++	case V4L2_SEL_TGT_CROP_DEFAULT:
++	case V4L2_SEL_TGT_CROP_BOUNDS:
++		sel->r = (struct v4l2_rect) { 16, 8, 4224, 3136 };
++		return 0;
++	}
++	return -EINVAL;
++}
++
++static int ov13850_init_state(struct v4l2_subdev *sd,
++			      struct v4l2_subdev_state *state)
++{
++	struct v4l2_subdev_format fmt = {
++		.which = V4L2_SUBDEV_FORMAT_TRY,
++		.format.width = ov13850_modes[0].width,
++		.format.height = ov13850_modes[0].height,
++	};
++
++	return ov13850_set_fmt(sd, state, &fmt);
++}
++
++static const struct v4l2_subdev_video_ops ov13850_video_ops = {
++	.s_stream = v4l2_subdev_s_stream_helper,
++};
++
++static const struct v4l2_subdev_pad_ops ov13850_pad_ops = {
++	.enum_mbus_code = ov13850_enum_mbus_code,
++	.enum_frame_size = ov13850_enum_frame_size,
++	.get_fmt = v4l2_subdev_get_fmt,
++	.set_fmt = ov13850_set_fmt,
++	.get_selection = ov13850_get_selection,
++	.enable_streams = ov13850_enable_streams,
++	.disable_streams = ov13850_disable_streams,
++};
++
++static const struct v4l2_subdev_ops ov13850_ops = {
++	.video = &ov13850_video_ops,
++	.pad = &ov13850_pad_ops,
++};
++
++static const struct v4l2_subdev_internal_ops ov13850_internal_ops = {
++	.init_state = ov13850_init_state,
++};
++
++static int ov13850_power_on(struct device *dev)
++{
++	struct ov13850 *ov = to_ov13850(dev_get_drvdata(dev));
++	int ret;
++
++	ret = regulator_bulk_enable(ARRAY_SIZE(ov->supplies), ov->supplies);
++	if (ret)
++		return ret;
++
++	ret = clk_prepare_enable(ov->xvclk);
++	if (ret) {
++		regulator_bulk_disable(ARRAY_SIZE(ov->supplies), ov->supplies);
++		return ret;
++	}
++
++	fsleep(10 * USEC_PER_MSEC);
++	gpiod_set_value_cansleep(ov->reset, 0);
++	gpiod_set_value_cansleep(ov->powerdown, 0);
++	/* 8192 clocks before the first register */
++	fsleep(10 * USEC_PER_MSEC);
++	return 0;
++}
++
++static int ov13850_power_off(struct device *dev)
++{
++	struct ov13850 *ov = to_ov13850(dev_get_drvdata(dev));
++
++	gpiod_set_value_cansleep(ov->powerdown, 1);
++	gpiod_set_value_cansleep(ov->reset, 1);
++	clk_disable_unprepare(ov->xvclk);
++	regulator_bulk_disable(ARRAY_SIZE(ov->supplies), ov->supplies);
++	return 0;
++}
++
++static int ov13850_check_endpoint(struct device *dev)
++{
++	struct v4l2_fwnode_endpoint ep = { .bus_type = V4L2_MBUS_CSI2_DPHY };
++	struct fwnode_handle *fwnode;
++	unsigned long freqs;
++	int ret;
++
++	fwnode = fwnode_graph_get_next_endpoint(dev_fwnode(dev), NULL);
++	ret = v4l2_fwnode_endpoint_alloc_parse(fwnode, &ep);
++	fwnode_handle_put(fwnode);
++	if (ret)
++		return ret;
++
++	if (ep.bus.mipi_csi2.num_data_lanes != OV13850_LANES)
++		ret = -EINVAL;
++	else
++		ret = v4l2_link_freq_to_bitmap(dev, ep.link_frequencies,
++					       ep.nr_of_link_frequencies,
++					       ov13850_link_freqs,
++					       ARRAY_SIZE(ov13850_link_freqs),
++					       &freqs);
++	v4l2_fwnode_endpoint_free(&ep);
++	return ret;
++}
++
++static int ov13850_probe(struct i2c_client *client)
++{
++	struct device *dev = &client->dev;
++	u64 id = 0, revision = 0;
++	struct ov13850 *ov;
++	int ret;
++
++	ret = ov13850_check_endpoint(dev);
++	if (ret)
++		return dev_err_probe(dev, ret, "two lanes at 300 MHz only\n");
++
++	ov = devm_kzalloc(dev, sizeof(*ov), GFP_KERNEL);
++	if (!ov)
++		return -ENOMEM;
++
++	ov->regmap = devm_cci_regmap_init_i2c(client, 16);
++	if (IS_ERR(ov->regmap))
++		return PTR_ERR(ov->regmap);
++
++	ov->xvclk = devm_v4l2_sensor_clk_get(dev, NULL);
++	if (IS_ERR(ov->xvclk))
++		return dev_err_probe(dev, PTR_ERR(ov->xvclk), "no clock\n");
++	if (clk_get_rate(ov->xvclk) != OV13850_XVCLK)
++		return dev_err_probe(dev, -EINVAL, "the clock is not 24 MHz\n");
++
++	ov->reset = devm_gpiod_get_optional(dev, "reset", GPIOD_OUT_HIGH);
++	if (IS_ERR(ov->reset))
++		return dev_err_probe(dev, PTR_ERR(ov->reset), "no reset\n");
++	ov->powerdown = devm_gpiod_get_optional(dev, "powerdown", GPIOD_OUT_HIGH);
++	if (IS_ERR(ov->powerdown))
++		return dev_err_probe(dev, PTR_ERR(ov->powerdown), "no powerdown\n");
++
++	regulator_bulk_set_supply_names(ov->supplies, ov13850_supplies,
++					ARRAY_SIZE(ov->supplies));
++	ret = devm_regulator_bulk_get(dev, ARRAY_SIZE(ov->supplies), ov->supplies);
++	if (ret)
++		return dev_err_probe(dev, ret, "no supplies\n");
++
++	v4l2_i2c_subdev_init(&ov->sd, client, &ov13850_ops);
++	ov->sd.internal_ops = &ov13850_internal_ops;
++	ov->sd.flags |= V4L2_SUBDEV_FL_HAS_DEVNODE;
++	ov->sd.entity.function = MEDIA_ENT_F_CAM_SENSOR;
++	ov->pad.flags = MEDIA_PAD_FL_SOURCE;
++
++	ret = ov13850_power_on(dev);
++	if (ret)
++		return dev_err_probe(dev, ret, "no power\n");
++
++	cci_read(ov->regmap, OV13850_REG_CHIP_ID, &id, &ret);
++	cci_read(ov->regmap, OV13850_REG_REVISION, &revision, &ret);
++	if (!ret && id != OV13850_CHIP_ID)
++		ret = -ENODEV;
++	if (ret) {
++		dev_err_probe(dev, ret, "not an OV13850: 0x%04llx\n", id);
++		goto power_off;
++	}
++	dev_info(dev, "OV13850, revision 0x%02llx\n", revision);
++
++	ret = ov13850_init_ctrls(ov);
++	if (ret)
++		goto free_ctrls;
++
++	ret = media_entity_pads_init(&ov->sd.entity, 1, &ov->pad);
++	if (ret)
++		goto free_ctrls;
++
++	ov->sd.state_lock = ov->ctrls.lock;
++	ret = v4l2_subdev_init_finalize(&ov->sd);
++	if (ret)
++		goto clean_entity;
++
++	pm_runtime_set_active(dev);
++	pm_runtime_enable(dev);
++
++	ret = v4l2_async_register_subdev_sensor(&ov->sd);
++	if (ret)
++		goto pm_off;
++
++	pm_runtime_idle(dev);
++	return 0;
++
++pm_off:
++	pm_runtime_disable(dev);
++	pm_runtime_set_suspended(dev);
++	v4l2_subdev_cleanup(&ov->sd);
++clean_entity:
++	media_entity_cleanup(&ov->sd.entity);
++free_ctrls:
++	v4l2_ctrl_handler_free(&ov->ctrls);
++power_off:
++	ov13850_power_off(dev);
++	return ret;
++}
++
++static void ov13850_remove(struct i2c_client *client)
++{
++	struct v4l2_subdev *sd = i2c_get_clientdata(client);
++
++	v4l2_async_unregister_subdev(sd);
++	v4l2_subdev_cleanup(sd);
++	media_entity_cleanup(&sd->entity);
++	v4l2_ctrl_handler_free(sd->ctrl_handler);
++	pm_runtime_disable(&client->dev);
++	if (!pm_runtime_status_suspended(&client->dev))
++		ov13850_power_off(&client->dev);
++	pm_runtime_set_suspended(&client->dev);
++}
++
++static DEFINE_RUNTIME_DEV_PM_OPS(ov13850_pm, ov13850_power_off, ov13850_power_on,
++				 NULL);
++
++static const struct of_device_id ov13850_of_match[] = {
++	{ .compatible = "ovti,ov13850" },
++	{ }
++};
++MODULE_DEVICE_TABLE(of, ov13850_of_match);
++
++static struct i2c_driver ov13850_driver = {
++	.driver = {
++		.name = "ov13850",
++		.pm = pm_ptr(&ov13850_pm),
++		.of_match_table = ov13850_of_match,
++	},
++	.probe = ov13850_probe,
++	.remove = ov13850_remove,
++};
++module_i2c_driver(ov13850_driver);
++
++MODULE_DESCRIPTION("OmniVision OV13850 sensor driver");
++MODULE_LICENSE("GPL");
+-- 
+2.43.0
+

@@ -1,29 +1,37 @@
 #!/bin/sh
-# Redmi 4A (xiaomi-rolex): the front camera (OV5675, camera-sensor@36 on the
-# first CCI bus) is turned the other way on this board than the qcom-msm89x7
-# device tree says: rotation 90 gave an upside-down picture in the Camera
-# app, 270 is upright (tested on the phone, preview and photo).
+# Redmi 4A (xiaomi-rolex): the cameras in the device tree.
+# - The front one (OV5675, camera-sensor@36) is turned the other way on this
+#   board than the qcom-msm89x7 tree says: rotation 90 gave an upside-down
+#   picture in the Camera app, 270 is upright (preview and photo).
+# - The rear one (camera-sensor@10, from the kernel of Cheip's image) is an
+#   OV13850. On a phone that has another sensor there it goes out of the tree
+#   (rolex-camera.start leaves the file below), or the front one does not work
+#   either.
 #
-# Safe to run again: a tree with 270 already, or without the sensor, is left
-# alone. Usage: rolex-camera-dtb [DTB ...]; without arguments every
-# *xiaomi-rolex*.dtb under /boot and /usr/share/dtbs. Needs fdtget/fdtput (dtc).
-NODE=/soc@0/cci@1b0c000/i2c-bus@0/camera-sensor@36
-WANT=270
-log() { echo "rolex-camera-dtb: $*"; }
+# Safe to run again, a tree that is right already is left alone. Usage:
+# rolex-camera-dtb [DTB ...]; without arguments every *xiaomi-rolex*.dtb under
+# /boot and /usr/share/dtbs. Needs fdtget/fdtput (dtc).
+CCI=/soc@0/cci@1b0c000/i2c-bus@0
+REAR=/soc@0/camss@1b34000/ports/port@0
 if [ $# -eq 0 ]; then
 	set -- $(find /boot /usr/share/dtbs -name '*xiaomi-rolex*.dtb' 2>/dev/null)
 fi
 for f in "$@"; do
 	[ -f "$f" ] || continue
-	cur=$(fdtget "$f" "$NODE" rotation 2>/dev/null) || { log "$f: no front camera node, left alone"; continue; }
-	if [ "$cur" = "$WANT" ]; then
-		log "$f: front camera rotation already $WANT"
-		continue
-	fi
 	tmp=$(mktemp) || exit 1
-	cp "$f" "$tmp" && fdtput -t i "$tmp" "$NODE" rotation "$WANT" &&
-		[ "$(fdtget "$tmp" "$NODE" rotation)" = "$WANT" ] && cat "$tmp" > "$f" &&
-		log "$f: front camera rotation $cur -> $WANT" || log "$f: could not change, left alone"
+	cp "$f" "$tmp"
+	if fdtget "$tmp" $CCI/camera-sensor@36 rotation >/dev/null 2>&1; then
+		fdtput -t i "$tmp" $CCI/camera-sensor@36 rotation 270
+	fi
+	if [ -e /var/lib/cheip/rolex-no-rear-camera ] && fdtget "$tmp" $REAR reg >/dev/null 2>&1; then
+		fdtput -t s "$tmp" $CCI/camera-sensor@10 status disabled
+		fdtput -r "$tmp" $REAR
+	fi
+	if cmp -s "$f" "$tmp"; then
+		echo "rolex-camera-dtb: $f: nothing to do"
+	elif fdtget -l "$tmp" / >/dev/null 2>&1 && cat "$tmp" > "$f"; then
+		echo "rolex-camera-dtb: $f: changed"
+	fi
 	rm -f "$tmp"
 done
 exit 0

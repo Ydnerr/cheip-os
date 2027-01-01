@@ -3,19 +3,29 @@
 # patches of ../kernel, one pkgrel up so that pmbootstrap builds it instead of
 # taking the one of the mirror.
 #   prepare-aports.sh <pmaports-dir> <repo-dir>
-# Not needed any more once that package has both: Wi-Fi is pmaports #5127, the
-# sound fix is in Linux 7.3
+# Not needed any more once that package has them: Wi-Fi is pmaports #5127, the
+# sound fix is in Linux 7.3, the rear camera's driver is ours
 set -eu
 K=$(dirname "$(find "$1" -path '*/linux-postmarketos-qcom-msm89x7/APKBUILD')")
 cp "$2"/devices/xiaomi-rolex/kernel/*.patch "$K/"
 python3 - "$K/APKBUILD" "$2"/devices/xiaomi-rolex/kernel/*.patch <<'PY'
-import hashlib, os, re, sys
+import glob, hashlib, os, re, sys
 a, patches = sys.argv[1], sys.argv[2:]
 s = open(a).read()
+digest = lambda f: hashlib.sha512(open(f, "rb").read()).hexdigest()
+# The rear camera: its sensor (0003) and its lens motor. Without either the
+# kernel gives no camera at all, it waits for both
+config, = glob.glob(os.path.join(os.path.dirname(a), "config-*.aarch64"))
+before = digest(config)
+with open(config, "a") as f:
+    f.write("CONFIG_VIDEO_OV13850=m\nCONFIG_VIDEO_DW9714=m\n")
+s, n = re.subn(before, digest(config), s)
+if n != 1:
+    sys.exit(f"{a} looks different now: no checksum of {config}")
 for p in patches:
-    name, digest = os.path.basename(p), hashlib.sha512(open(p, "rb").read()).hexdigest()
+    name = os.path.basename(p)
     s, n = re.subn(r'^source="', f'source="\n\t{name}\n\t', s, count=1, flags=re.M)
-    s, m = re.subn(r'^sha512sums="\n', f'sha512sums="\n{digest}  {name}\n', s, count=1, flags=re.M)
+    s, m = re.subn(r'^sha512sums="\n', f'sha512sums="\n{digest(p)}  {name}\n', s, count=1, flags=re.M)
     if (n, m) != (1, 1):
         sys.exit(f"{a} looks different now: no source= or no sha512sums=")
 s = re.sub(r"^pkgrel=(\d+)", lambda r: f"pkgrel={int(r[1]) + 1}", s, count=1, flags=re.M)

@@ -7,8 +7,9 @@ Snapdragon 425 (MSM8917), 2 GB RAM, Adreno 308, 720×1280 panel. 64-bit
 partition. Cheip OS lives on `userdata`.
 
 Status: `port`. It boots to the Cheip OS shell; touch, Wi-Fi and Bluetooth
-work. Wi-Fi and sound need the patches in [`kernel/`](kernel), which the
-kernel package of postmarketOS does not have yet (see below).
+work. Wi-Fi, sound and the rear camera need the patches in
+[`kernel/`](kernel), which the kernel package of postmarketOS does not have
+yet (see below).
 
 ## Install
 
@@ -74,7 +75,9 @@ Back to MIUI: flash a stock MIUI fastboot ROM with Mi Flash.
     events, nothing polls.
   - `rolex-camera-dtb`: sets the front camera's `rotation` to 270 (the
     generic tree says 90, which showed the picture upside down). Same
-    rules as the scripts above; it uses `fdtput` from dtc.
+    rules as the scripts above; it uses `fdtput` from dtc. On a phone with
+    another rear sensor it takes the rear camera out (see Status);
+    `rolex-camera.start` (`/etc/local.d`) finds that out.
   - the `firmware-qcom-adreno-a300` dependency: postmarketOS's package of
     the Adreno a3xx microcode from linux-firmware (`a300_pm4.fw`,
     `a300_pfp.fw` in `/usr/lib/firmware/qcom`), which the Adreno 308 uses.
@@ -108,7 +111,7 @@ Back to MIUI: flash a stock MIUI fastboot ROM with Mi Flash.
 Works: display, touch (FT5306-class panel), USB network, Wi-Fi, Bluetooth
 (pairing, audio; sending files needs a shell feature, see below),
 speaker and headphones, auto-rotate, charging and battery level,
-flashlight, notification LED, vibration, front camera, GPU rendering,
+flashlight, notification LED, vibration, both cameras, GPU rendering,
 GPS, suspend, the capacitive keys.
 
 GPS: it is inside the modem, and works without a SIM and with the cellular
@@ -160,6 +163,22 @@ photos and records video. The device package pulls in `libcamera`,
 sensor's `rotation` to 270: with the 90 of the generic tree the picture was
 upside down. On this phone the app is slow to open and the preview is not
 smooth, the GPU does both the debayering and the shell.
+
+Rear camera (OV13850, 13 megapixels): Linux has no driver for this sensor,
+so the third patch in [`kernel/`](kernel) brings one, with the camera and its
+lens motor (DW9714 at 0x0c) in the device tree. The register values are the
+ones of Rockchip's driver; power, clock and pins are the ones of Xiaomi's
+device tree. Two sizes: 2112x1568 (binned, 30 frames a second, the preview)
+and 4224x3136 (7.5, photos). Tested: preview upright, photos, flash, zoom,
+and the front camera next to it. The lens motor too: things a few metres away
+are sharp at 300 to 320 of its 1023 positions, below about 170 it does not
+move.
+
+The kernel gives no camera at all, the front one neither, until every one of
+the device tree has answered. By Xiaomi's `camera_config.xml` some Redmi 4A
+have a Samsung S5K3L2 in its place: there `rolex-camera.start` tries three
+times, then takes the rear camera out of the device tree, and the front one is
+back at the next start. Not seen on a phone yet.
 
 GPU (Adreno 308): with the firmware above both files load when the shell
 opens the GPU and the GPU clock goes up to 598 MHz. With FemtoVG (the
@@ -268,9 +287,6 @@ Missing:
   both ways, tested with obexd on the porter's builds), but Cheip OS has no
   send or receive in its apps yet; that is a shell change for its own pull
   request, not part of this device.
-- **Rear camera**: not in the device tree yet (the second CCI bus is
-  empty) and its 13 MP sensor has no mainline driver, so only the front
-  camera works.
 - Modem (mobile data, calls, SMS): it starts and finds the networks around
   it, but the SIM slot of the porter's unit is broken, so nobody has tried
   it with a SIM. Neither in "works" nor in "missing".
