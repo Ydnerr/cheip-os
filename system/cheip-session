@@ -133,6 +133,9 @@ if [ -z "$SLINT_SCALE_FACTOR" ]; then
 fi
 export SLINT_SCALE_FACTOR="${SLINT_SCALE_FACTOR:-2}"
 
+# The video plugin of GStreamer that comes back from a jump in a video (see the package)
+export GST_PLUGIN_PATH=/usr/libexec/cheip/gstreamer-1.0
+
 # Settings for measurements (env lines), read only if present
 [ -r /var/lib/cheip/shell.env ] && . /var/lib/cheip/shell.env
 

@@ -11,7 +11,7 @@ license="GPL-3.0-or-later"
 depends="dtc python3 postmarketos-bootsplash libstdc++ umtprd cloud-utils-growpart e2fsprogs-extra lsblk findmnt doas mesa-dri-gallium mesa-egl mesa-gbm mesa-utils busybox-extras wireless-regdb libcap-setcap dropbear networkmanager-cli iw gnome-keyring util-linux-misc modemmanager rmtfs rmtfs-openrc mobile-broadband-provider-info bluez bluez-obexd alsa-utils bluez-alsa bluez-alsa-openrc bluez-alsa-utils alsa-ucm-conf
 	gst-plugins-base gst-plugins-good gst-plugins-bad gst-libav mupdf-tools yt-dlp nodejs espeak-ng qmi-utils"
 makedepends="linux-firmware-qcom gcc musl-dev cargo eudev-dev libinput-dev libdrm-dev mesa-dev libxkbcommon-dev fontconfig-dev libseat-dev
-	gstreamer-dev gst-plugins-base-dev"
+	gstreamer-dev gst-plugins-base-dev meson libgudev-dev linux-headers patch"
 install="$pkgname.post-install $pkgname.post-upgrade"
 triggers="$pkgname.trigger=/boot"
 options="net"
@@ -30,7 +30,23 @@ prepare() {
 	cargo fetch --locked
 }
 
+# GStreamer's plugin for the video chips of the 64-bit phones, with the two corrections made for the
+# Lumia 950 XL: a jump in a video waited for its own lock, and the interface with it, and after it
+# the chip gave no picture. cheip-session puts it before the system's one, and a shell built without
+# it (no network) uses that
+_gst=gst-plugins-good-1.28.10
+_gstsum=ef83022affea46c2dc28707c7123f1673d17908a3db760b6705944fd4a89b03f8135d74462d9623940968cc7c461b1ca8ef6981eab7139c3284d061b24790fab
+_video() {
+	(cd "$srcdir" && wget -q "https://gstreamer.freedesktop.org/src/gst-plugins-good/$_gst.tar.xz" &&
+		echo "$_gstsum  $_gst.tar.xz" | sha512sum -c - && tar -xf "$_gst.tar.xz" && cd "$_gst" &&
+		cat "$builddir"/devices/microsoft-cityman/gst-v4l2/seek-deadlock.patch \
+			"$builddir"/devices/microsoft-cityman/gst-v4l2/capture-after-output.patch | patch -p1 &&
+		meson setup --prefix=/usr --buildtype=release -Dauto_features=disabled \
+			-Dv4l2=enabled -Dv4l2-gudev=enabled -Dv4l2-probe=true output && meson compile -C output)
+}
+
 build() {
+	[ "$CARCH" != aarch64 ] || _video || warning "no video plugin of our own"
 	if _prebuilt; then
 		${CC:-gcc} $CFLAGS -O2 $(pkg-config --cflags libdrm) tools/gpuflip/gpuflip.c \
 			-o tools/gpuflip/cheip-gpuflip -lgbm -lEGL -lGLESv2 -ldrm
@@ -72,6 +88,8 @@ package() {
 		mkdir -p "$pkgdir"/usr/libexec
 		tar -xzf prebuilt/cheip-calls-$CARCH.tar.gz -C "$pkgdir"/usr/libexec
 	fi
+	local v="$srcdir/$_gst/output/sys/v4l2/libgstvideo4linux2.so"
+	[ ! -f "$v" ] || install -Dm755 "$v" "$pkgdir"/usr/libexec/cheip/gstreamer-1.0/libgstvideo4linux2.so
 	install -Dm755 system/cheip-session "$pkgdir"/usr/libexec/cheip/cheip-session
 	install -Dm755 system/cheip-helper "$pkgdir"/usr/libexec/cheip/cheip-helper
 	install -Dm755 system/cheip-user-migrate "$pkgdir"/usr/libexec/cheip/cheip-user-migrate
