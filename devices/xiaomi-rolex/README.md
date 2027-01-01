@@ -100,6 +100,8 @@ Back to MIUI: flash a stock MIUI fastboot ROM with Mi Flash.
   - `rolex-touchkeys` with `/etc/init.d/rolex-touchkeys`: the three
     capacitive keys below the screen as Recents, Home and Back (see
     Status).
+  - `cheip-gps`: this phone's part of `cheip-helper modem gps-on`, the
+    position for Maps and Weather (see Status).
 
 ## Status
 
@@ -107,7 +109,17 @@ Works: display, touch (FT5306-class panel), USB network, Wi-Fi, Bluetooth
 (pairing, audio; sending files needs a shell feature, see below),
 speaker and headphones, auto-rotate, charging and battery level,
 flashlight, notification LED, vibration, front camera, GPU rendering,
-suspend, the capacitive keys.
+GPS, suspend, the capacitive keys.
+
+GPS: it is inside the modem, and works without a SIM and with the cellular
+radio off. `cheip-gps` asks its LOC service directly (QMI over QRTR), gives
+it the time and the orbits of the satellites from the internet (about
+30 kB, good for a week) and wants high accuracy. Under a free sky: 23
+satellites, a position after 8 to 30 seconds, good to 3 to 9 metres. The
+antenna is weak (30 to 36 dB-Hz at best on the porter's unit): it wants the
+whole sky, with something in the way it hears no satellite, and indoors
+there is no position. Not tried with a SIM: ModemManager then runs the
+modem and its GPS.
 
 Keys: the FocalTech firmware reports a touch on one of the three keys
 below the screen as a contact at y 2000 (the screen ends at 1279), x 120

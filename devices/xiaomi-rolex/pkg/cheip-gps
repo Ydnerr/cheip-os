@@ -1,0 +1,149 @@
+#!/usr/bin/env python3
+"""The GPS of the Redmi 4A, for "cheip-helper modem gps-on": the modem is asked directly (QMI, its
+LOC service, over QRTR), with the messages of xiaomi-nitrogen's cheip-location.
+
+Its antenna is weak, so the modem gets all the help there is: the time, the orbits of the satellites
+(about 30 kB, good for a week) and the high accuracy Android asks for. Each position goes to
+/run/cheip-gnss/nmea, until nobody has asked for 3 minutes."""
+import os
+import socket
+import struct
+import sys
+import time
+import urllib.request
+
+DIR = "/run/cheip-gnss/"
+ORBITS = "http://xtrapath2.izatcloud.net/xtra3grc.bin"
+DMS, LOC = 2, 16
+ANSWER, REPORT = 2, 4
+
+
+def field(kind, form, *values):
+    data = struct.pack("<" + form, *values)
+    return struct.pack("<BH", kind, len(data)) + data
+
+
+class Service:
+    def __init__(self, number):
+        self.s = socket.socket(socket.AF_QIPCRTR, socket.SOCK_DGRAM)
+        self.s.settimeout(8)
+        # the name service knows its port: a lookup (10) gets a "new server" (4), zeros if there is none
+        self.s.sendto(struct.pack("<5I", 10, number, 0, 0, 0), (self.s.getsockname()[0], 0xFFFFFFFE))
+        kind = 0
+        while kind != 4:
+            kind, _, _, *self.at = struct.unpack("<5I", self.s.recv(20))
+        self.at = tuple(self.at)
+        if not self.at[1]:
+            raise OSError("the modem is not running")
+
+    def read(self):
+        """The next message: kind, number, fields"""
+        sender = None
+        while sender != self.at:
+            data, sender = self.s.recvfrom(65536)
+        kind, _, number, _ = struct.unpack_from("<BHHH", data)
+        fields, data = {}, data[7:]
+        while data:
+            k, size = struct.unpack_from("<BH", data)
+            fields[k], data = data[3:3 + size], data[3 + size:]
+        return kind, number, fields
+
+    def ask(self, number, body=b"", last=REPORT):
+        """Sends a message and returns the fields of its answer. LOC answers twice: the second
+        time, as a report, it says how it went"""
+        self.s.sendto(struct.pack("<BHHH", 0, 1, number, len(body)) + body, self.at)
+        end = time.monotonic() + 8
+        while time.monotonic() < end:
+            kind, n, f = self.read()
+            if n != number:
+                continue
+            if any(f[2][:2] if kind == ANSWER else f[1][:4]):
+                raise OSError("0x%02x refused" % number)
+            if kind == last:
+                return f
+        raise OSError("0x%02x: no answer" % number)
+
+
+def give_time(loc):
+    """From the internet, good to half a second"""
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+        s.settimeout(3)
+        s.sendto(b"\x1b" + bytes(47), ("pool.ntp.org", 123))
+        seconds, part = struct.unpack_from("!II", s.recv(48), 40)
+    now = (seconds - 2208988800) * 1000 + part * 1000 // 2**32
+    loc.ask(0x38, field(1, "Q", now) + field(2, "I", 500) + field(0x10, "i", 2))
+
+
+def give_orbits(loc):
+    """From the servers the modem names, unless it still has them for a while. Their files are not
+    the same, and it does not take all of them: then the next one"""
+    try:
+        start, hours = struct.unpack_from("<QH", loc.ask(0x37)[0x10])
+        if start + hours * 3600 > time.time() + 3600:
+            return
+    except (OSError, KeyError):
+        pass
+    names, urls, at = loc.ask(0x36).get(0x11, b"\0"), [], 1
+    for _ in range(names[0]):
+        urls.append(names[at + 1:at + 1 + names[at]].decode())
+        at += 1 + names[at]
+    for url in urls + [ORBITS]:
+        try:
+            with urllib.request.urlopen(url, timeout=15) as r:
+                data = r.read()
+            parts = [data[i:i + 1024] for i in range(0, len(data), 1024)]
+            for n, part in enumerate(parts, 1):
+                loc.ask(0x35, field(1, "I", len(data)) + field(2, "H", len(parts)) + field(3, "H", n)
+                        + field(4, "H%ds" % len(part), len(part), part) + field(0x10, "I", 0))
+            return
+        except (OSError, ValueError) as e:
+            print(url, e, file=sys.stderr)
+
+
+def degrees(v, width):
+    whole, minutes = divmod(abs(v) * 60, 60)
+    return "%0*d%07.4f" % (width, whole, minutes)
+
+
+def listen(loc):
+    while time.time() - os.stat(DIR + "wanted").st_mtime < 180:
+        try:
+            _, number, f = loc.read()
+        except TimeoutError:
+            continue
+        if number == 0x24 and {0x10, 0x11, 0x12} <= f.keys():
+            lat, lon = (struct.unpack("<d", f[k])[0] for k in (0x10, 0x11))
+            # not the first guesses, kilometres off
+            if struct.unpack("<f", f[0x12])[0] < 200:
+                with open(DIR + "nmea.new", "w") as o:
+                    os.fchmod(o.fileno(), 0o644)
+                    o.write("$GPGGA,,%s,%s,%s,%s,1\n" % (degrees(lat, 2), "NS"[lat < 0], degrees(lon, 3), "EW"[lon < 0]))
+                os.replace(DIR + "nmea.new", DIR + "nmea")
+
+
+def main():
+    radio, loc = Service(DMS), Service(LOC)
+    # the cellular radio can stay off, in low power: without a SIM ModemManager leaves it "shutting down"
+    if radio.ask(0x2D, last=ANSWER)[1] != b"\0":
+        radio.ask(0x2E, field(1, "B", 1), ANSWER)
+    try:
+        loc.ask(0x3A, field(1, "I", 1))  # no lock
+        loc.ask(0x4A, field(1, "I", 4))  # without the servers of an operator
+        for give in give_time, give_orbits:
+            try:
+                give(loc)
+            except (OSError, struct.error) as e:  # without internet: with what it has
+                print(give.__name__, e, file=sys.stderr)
+        loc.ask(0x21, field(1, "Q", 1), ANSWER)  # report positions
+        # session 1, goes on by itself, high accuracy, also on the way there, every second
+        loc.ask(0x22, field(1, "B", 1) + field(0x10, "I", 1) + field(0x11, "I", 3)
+                + field(0x12, "I", 1) + field(0x13, "I", 1000), ANSWER)
+        listen(loc)
+    finally:
+        loc.ask(0x23, field(1, "B", 1), ANSWER)
+        if os.path.exists(DIR + "pid"):
+            os.unlink(DIR + "pid")
+
+
+if __name__ == "__main__":
+    main()
