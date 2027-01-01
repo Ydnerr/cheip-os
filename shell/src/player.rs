@@ -93,6 +93,7 @@ mod stub {
             self.playing = false;
             self.pos.set(0.0);
         }
+        pub fn rest(&self) {}
         pub fn position(&self) -> u64 {
             self.pos.get() as u64
         }
@@ -121,7 +122,12 @@ use crate::{media, video_gpu};
 use gstreamer as gst;
 use gstreamer::prelude::*;
 use gstreamer_app as gst_app;
+use std::cell::Cell;
 use std::path::Path;
+use std::time::{Duration, Instant};
+
+/// How long a pause keeps the sound card
+const REST: Duration = Duration::from_secs(2);
 
 pub struct Player {
     playbin: gst::Element,
@@ -130,8 +136,12 @@ pub struct Player {
     /// this player's GPU textures; None where the renderer cannot draw a decoder's buffers
     output: Option<std::sync::Arc<std::sync::Mutex<video_gpu::Output>>>,
     /// the sink takes a hardware decoder's DMABuf for the file being played
-    gpu: std::cell::Cell<bool>,
+    gpu: Cell<bool>,
     playing: bool,
+    /// when the pause began
+    paused: Cell<Option<Instant>>,
+    /// the sound card was given back: where it goes on, and how long it is
+    left: Cell<Option<(gst::ClockTime, gst::ClockTime)>>,
 }
 
 /// What the appsink takes: RGBA at most `max_width` across (videoconvert and
@@ -220,12 +230,12 @@ impl Player {
         }
         playbin.set_property("volume", gain());
         PLAYBINS.lock().unwrap_or_else(|e| e.into_inner()).push(playbin.downgrade());
-        Ok(Player { playbin, sink, max_width, output, gpu: gpu.into(), playing: false })
+        Ok(Player { playbin, sink, max_width, output, gpu: gpu.into(), playing: false, paused: None.into(), left: None.into() })
     }
 
     pub fn load(&mut self, path: &Path) -> Result<(), String> {
         let uri = media::file_uri(path).ok_or("percorso non valido")?;
-        let _ = self.playbin.set_state(gst::State::Null);
+        self.stop();
         self.try_gpu();
         self.playbin.set_property("uri", &uri);
         self.playbin.set_state(gst::State::Playing).map_err(|e| e.to_string())?;
@@ -235,7 +245,7 @@ impl Player {
 
     /// A stream or a podcast episode on the network (http, https)
     pub fn load_uri(&mut self, uri: &str) -> Result<(), String> {
-        let _ = self.playbin.set_state(gst::State::Null);
+        self.stop();
         self.try_gpu();
         self.playbin.set_property("uri", uri);
         self.playbin.set_state(gst::State::Playing).map_err(|e| e.to_string())?;
@@ -257,26 +267,43 @@ impl Player {
     }
 
     pub fn set_playing(&mut self, play: bool) {
-        let _ = self.playbin.set_state(if play { gst::State::Playing } else { gst::State::Paused });
+        // after a rest it opens paused, finds its place (`poll`), and plays from there
+        let at_once = play && self.left.get().is_none();
+        let _ = self.playbin.set_state(if at_once { gst::State::Playing } else { gst::State::Paused });
         self.playing = play;
+        self.paused.set((!play).then(Instant::now));
     }
 
     pub fn stop(&mut self) {
         let _ = self.playbin.set_state(gst::State::Null);
         self.playing = false;
+        self.paused.set(None);
+        self.left.set(None);
+    }
+
+    /// Give the sound card back and keep the place: many phones play one program at a time,
+    /// and a paused player holds the card (#236)
+    pub fn rest(&self) {
+        let now = || (self.playbin.query_position().unwrap_or_default(), self.playbin.query_duration().unwrap_or_default());
+        self.left.set(Some(self.left.get().unwrap_or_else(now)));
+        self.paused.set(None);
+        let _ = self.playbin.set_state(gst::State::Null);
     }
 
     pub fn position(&self) -> u64 {
-        self.playbin.query_position::<gst::ClockTime>().map(|t| t.seconds()).unwrap_or(0)
+        self.left.get().map(|l| l.0).or_else(|| self.playbin.query_position()).map(|t| t.seconds()).unwrap_or(0)
     }
 
     pub fn duration(&self) -> u64 {
-        self.playbin.query_duration::<gst::ClockTime>().map(|t| t.seconds()).unwrap_or(0)
+        self.left.get().map(|l| l.1).or_else(|| self.playbin.query_duration()).map(|t| t.seconds()).unwrap_or(0)
     }
 
     pub fn seek_fraction(&self, f: f32) {
-        let d = self.playbin.query_duration::<gst::ClockTime>().unwrap_or(gst::ClockTime::ZERO);
+        let d = self.left.get().map(|l| l.1).or_else(|| self.playbin.query_duration()).unwrap_or_default();
         let t = gst::ClockTime::from_nseconds((d.nseconds() as f64 * f.clamp(0.0, 1.0) as f64) as u64);
+        if self.left.get().is_some() {
+            return self.left.set(Some((t, d)));
+        }
         let _ = self.playbin.seek_simple(gst::SeekFlags::FLUSH | gst::SeekFlags::KEY_UNIT, t);
     }
 
@@ -319,6 +346,15 @@ impl Player {
 
     /// Da chiamare ogni tanto dal thread della UI
     pub fn poll(&self) -> Event {
+        // not a video: to go on it would have to jump, and that hangs with the video chip of some phones
+        if self.paused.get().is_some_and(|t| t.elapsed() > REST) && self.playbin.property::<i32>("n-video") == 0 {
+            self.rest();
+        }
+        if let (true, Some((at, _)), gst::State::Paused) = (self.playing, self.left.get(), self.playbin.state(gst::ClockTime::ZERO).1) {
+            let _ = self.playbin.seek_simple(gst::SeekFlags::FLUSH | gst::SeekFlags::KEY_UNIT, at);
+            let _ = self.playbin.set_state(gst::State::Playing);
+            self.left.set(None);
+        }
         // the GPU could not draw this player's frame
         let refused = |o: &std::sync::Arc<std::sync::Mutex<video_gpu::Output>>| o.lock().unwrap_or_else(|e| e.into_inner()).failed;
         if self.gpu.get() && self.output.as_ref().is_some_and(refused) {
@@ -364,6 +400,40 @@ mod tests {
         assert_eq!(p.playbin.state(gst::ClockTime::ZERO).1, gst::State::Null);
         let _ = p.load_uri("file:///nonexistent");
         assert!(p.gpu.get() && !output.lock().unwrap().failed, "the next file tries the GPU again");
+    }
+
+    #[test]
+    fn a_long_pause_gives_the_sound_card_back_and_goes_on_where_it_was() {
+        let song = std::env::temp_dir().join(format!("cheip-rest-{}.wav", std::process::id()));
+        let made = std::process::Command::new("ffmpeg").args(["-y", "-loglevel", "error", "-f", "lavfi", "-i", "sine=duration=60"]).arg(&song).status();
+        if !made.is_ok_and(|s| s.success()) || !media::gst_ready() {
+            return;
+        }
+        let mut p = Player::new(64, |_| {}).unwrap();
+        // as slow as a sound card
+        p.playbin.set_property("audio-sink", gst::ElementFactory::make("fakesink").property("sync", true).build().unwrap());
+        let until = |p: &Player, state| {
+            (0..100).any(|_| {
+                p.poll();
+                std::thread::sleep(Duration::from_millis(50));
+                p.playbin.state(gst::ClockTime::ZERO).1 == state
+            })
+        };
+        p.load(&song).unwrap();
+        assert!(until(&p, gst::State::Playing));
+        p.seek_fraction(0.5);
+        std::thread::sleep(Duration::from_millis(500));
+        p.set_playing(false);
+        assert!(until(&p, gst::State::Paused), "a short pause keeps everything ready");
+        assert!(until(&p, gst::State::Null), "the card is free");
+        assert!((30..33).contains(&p.position()) && p.duration() == 60, "{} of {}", p.position(), p.duration());
+        p.set_playing(true);
+        assert!(until(&p, gst::State::Playing));
+        std::thread::sleep(Duration::from_millis(500));
+        assert!((30..36).contains(&p.position()), "on from {}", p.position());
+        p.stop();
+        assert_eq!(p.position(), 0);
+        let _ = std::fs::remove_file(&song);
     }
 }
 
