@@ -17,6 +17,7 @@ fn main() {
         let last: Arc<Mutex<Option<(u32, u32, Vec<u8>)>>> = Arc::new(Mutex::new(None));
         let (n2, l2) = (n.clone(), last.clone());
         let t = Instant::now();
+        let mut look = None;
         match Preview::start(cam, cam.rotation, cam.front, None, move |w, h, d| {
             n2.fetch_add(1, Ordering::Relaxed);
             *l2.lock().unwrap() = Some((w, h, d));
@@ -26,6 +27,7 @@ fn main() {
                 if let Some(e) = p.error() {
                     println!("cam{i} preview error: {e}");
                 }
+                look = p.look();
                 p.finish();
                 let frames = n.load(Ordering::Relaxed);
                 print!("cam{i} preview: {frames} frames in {:.1} s", t.elapsed().as_secs_f32());
@@ -40,7 +42,7 @@ fn main() {
             Err(e) => println!("cam{i} preview failed: {e}"),
         }
         let t = Instant::now();
-        match Still::grab(cam, 8, false) {
+        match Still::grab(cam, 8, false, look) {
             Ok((w, h, d)) => {
                 let grabbed = t.elapsed().as_secs_f32();
                 let dst = out.join(format!("camtest-still{i}.jpg"));

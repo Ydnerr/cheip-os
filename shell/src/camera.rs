@@ -467,7 +467,7 @@ pub fn save_jpeg(w: u32, h: u32, rgba: Vec<u8>, rot: u32, dst: &Path) -> Result<
 }
 
 #[cfg(feature = "native")]
-pub use real::{Preview, Rec, Still};
+pub use real::{Look, Preview, Rec, Still};
 
 #[cfg(feature = "native")]
 mod real {
@@ -523,9 +523,24 @@ mod real {
         sink
     }
 
+    /// Exposure (microseconds, gain) and colour gains (red, blue) the preview settled on
+    #[derive(Clone, Copy)]
+    pub struct Look {
+        exposure: Option<(i32, f32)>,
+        colours: [f32; 2],
+    }
+
+    impl Look {
+        /// For a photo with the flash: the preview has not seen its light
+        pub fn colours_only(self) -> Self {
+            Look { exposure: None, ..self }
+        }
+    }
+
     /// The running camera: preview only, or preview and recording
     pub struct Preview {
         pipe: gst::Pipeline,
+        src: gst::Element,
         pub recording: bool,
         started: Instant,
     }
@@ -629,7 +644,17 @@ mod real {
                 gst::Element::link_many([&src, &caps, sink.upcast_ref()]).map_err(|e| e.to_string())?;
             }
             pipe.set_state(gst::State::Playing).map_err(|e| format!("camera did not start: {e}"))?;
-            Ok(Preview { pipe, recording, started: Instant::now() })
+            Ok(Preview { pipe, src, recording, started: Instant::now() })
+        }
+
+        /// What the last frame was made with (none when the camera has an ISP of its own)
+        pub fn look(&self) -> Option<Look> {
+            self.src.find_property("colour-gains")?;
+            let colours = self.src.property_value("colour-gains").get::<gst::Array>().ok()?;
+            let colour = |i: usize| colours.get(i)?.get::<f32>().ok();
+            let time = self.src.property_value("exposure-time").get::<i32>().ok()?;
+            let gain = self.src.property_value("analogue-gain").get::<f32>().ok()?;
+            Some(Look { exposure: (time > 0 && gain > 0.0).then_some((time, gain)), colours: [colour(0)?, colour(1)?] })
         }
 
         pub fn elapsed(&self) -> Duration {
@@ -671,20 +696,22 @@ mod real {
     impl Still {
         /// `light` turns the torch/flash on after the first sensor frame
         /// (turning it on before stream start faults the shared camera rails).
-        pub fn grab(cam: &CamInfo, settle: u32, light: bool) -> Result<(u32, u32, Vec<u8>), String> {
+        /// `look` from the preview: the software ISP starts from nothing again and moves a
+        /// step every four frames, so a photo came out dark and green
+        pub fn grab(cam: &CamInfo, settle: u32, light: bool, look: Option<Look>) -> Result<(u32, u32, Vec<u8>), String> {
             if !media::gst_ready() {
                 return Err("GStreamer not available".into());
             }
             let (mw, mh) = if cam.max.0 > 0 { cam.max } else { (1280, 960) };
             if cam.dev.is_some() {
                 // a camera with its own ISP gives its full size as it is
-                return Self::try_size(cam, mw, mh, settle, light);
+                return Self::try_size(cam, mw, mh, settle, light, look);
             }
             // the software ISP leaves a few columns out at the edge: try the
             // sensor's size less 8, then smaller steps
             let mut last_err = String::new();
             for (w, h) in [((mw - 8) & !3, mh & !1), ((mw - 16) & !3, (mh - 8) & !1), (mw / 2 & !3, mh / 2 & !1)] {
-                match Self::try_size(cam, w, h, settle, light) {
+                match Self::try_size(cam, w, h, settle, light, look) {
                     Ok(f) => return Ok(f),
                     Err(e) => last_err = e,
                 }
@@ -692,9 +719,18 @@ mod real {
             Err(last_err)
         }
 
-        fn try_size(cam: &CamInfo, w: u32, h: u32, settle: u32, light: bool) -> Result<(u32, u32, Vec<u8>), String> {
+        fn try_size(cam: &CamInfo, w: u32, h: u32, settle: u32, light: bool, look: Option<Look>) -> Result<(u32, u32, Vec<u8>), String> {
             let pipe = gst::Pipeline::new();
             let src = source(cam)?;
+            if let Some(look) = look {
+                src.set_property("awb-enable", false);
+                src.set_property("colour-gains", gst::Array::new(look.colours));
+                if let Some((time, gain)) = look.exposure {
+                    src.set_property("ae-enable", false);
+                    src.set_property("exposure-time", time);
+                    src.set_property("analogue-gain", gain);
+                }
+            }
             let caps = make("capsfilter")?;
             caps.set_property("caps", rgba_caps(w, h));
             let sink = gst_app::AppSink::builder().max_buffers(2).drop(true).sync(false).build();

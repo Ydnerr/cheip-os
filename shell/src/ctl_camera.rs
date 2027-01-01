@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 
-use crate::camera::{self, CamInfo, Preview, Rec, Still};
+use crate::camera::{self, CamInfo, Look, Preview, Rec, Still};
 use crate::controller::ui_handle;
 use crate::{AppWindow, Cam, Shell};
 use slint::{ComponentHandle, Image, Rgba8Pixel, SharedPixelBuffer};
@@ -47,6 +47,8 @@ struct St {
     /// The rear lens to go back to from the front camera
     rear: usize,
     preview: Option<Preview>,
+    /// What the last settled preview of this camera was made with, for its photos
+    look: Option<Look>,
     /// Screen rotation the preview was started for
     ui_rot: u32,
     retry_at: Option<Instant>,
@@ -221,6 +223,7 @@ fn stop_all(ui: &AppWindow, s: &mut St) {
         stop_recording(ui, s);
     }
     stop_preview(s);
+    s.look = None;
     camera::set_torch(false);
     ui.global::<Cam>().set_live(false);
 }
@@ -321,11 +324,16 @@ fn take_photo(ui: &AppWindow, s: &mut St) {
     if torch {
         camera::set_torch(false);
     }
+    // the next photo comes before the new preview has settled: the last look still holds
+    if let Some(p) = s.preview.as_ref().filter(|p| p.elapsed() > Duration::from_secs(3)) {
+        s.look = p.look();
+    }
+    let look = s.look.map(|l| if flash { l.colours_only() } else { l });
     stop_preview(s);
     let rot = total_rot(&cam, crate::ctl_rotate::current());
     let wide = c.get_aspect() == 1;
     std::thread::spawn(move || {
-        let got = Still::grab(&cam, 8, flash || torch);
+        let got = Still::grab(&cam, 8, flash || torch, look);
         // the camera is free: the preview comes back while the photo is saved
         CAPTURING.store(false, Ordering::Release);
         let res = got.and_then(|(w, h, data)| {
@@ -479,6 +487,7 @@ fn switch_to(ui: &AppWindow, idx: usize) {
         }
         stop_preview(&mut s);
         camera::set_torch(false);
+        s.look = None;
         s.idx = idx;
         camera::set_zoom(100);
         if !s.cams[idx].front {
