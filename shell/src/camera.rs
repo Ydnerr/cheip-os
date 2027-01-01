@@ -193,14 +193,15 @@ pub fn set_focus(_cam: &CamInfo, _position: i32) -> bool {
     false
 }
 
-/// Contrast score of a preview frame for contrast-detect autofocus: 8x8
-/// block-averaged luminance gradients over the central area, normalised by
-/// mean luminance so AGC gain changes do not bias the scan.  The large
-/// blocks average out the high sensor noise at max gain, where 2x2 blocks
-/// were dominated by noise instead of focus.
+/// Contrast score of a preview frame for contrast-detect autofocus: squared
+/// differences between neighbouring 2x2 blocks of the central area, normalised
+/// by mean luminance so AGC gain changes do not bias the scan. Squared, because
+/// the plain differences across a blurred edge add up to those of a sharp one,
+/// and then the noise only adds the same to every position. Larger blocks gave
+/// bright text on a dark screen its best score out of focus, on both sides.
 pub fn focus_score(w: u32, h: u32, rgba: &[u8]) -> u32 {
     let (w, h) = (w as usize, h as usize);
-    const B: usize = 8;
+    const B: usize = 2;
     if w < 32 || h < 32 || rgba.len() < w * h * 4 {
         return 0;
     }
@@ -210,6 +211,7 @@ pub fn focus_score(w: u32, h: u32, rgba: &[u8]) -> u32 {
     let y1 = (h * 4 / 5).max(y0 + B);
     let mut sum_diff = 0u64;
     let mut sum_luma = 0u64;
+    let mut blocks = 0u64;
     let mut prev_row: Vec<u32> = Vec::new();
     let mut y = y0;
     while y + B <= y1 {
@@ -225,16 +227,16 @@ pub fn focus_score(w: u32, h: u32, rgba: &[u8]) -> u32 {
                     s += (rgba[i] as u32 + 2 * rgba[i + 1] as u32 + rgba[i + 2] as u32) >> 2;
                 }
             }
-            let l = s / (B * B) as u32;
-            sum_luma += l as u64;
+            blocks += 1;
+            sum_luma += s as u64;
             if let Some(p) = prev_x {
-                sum_diff += l.abs_diff(p) as u64;
+                sum_diff += (s.abs_diff(p) as u64).pow(2);
             }
             if let Some(&up) = prev_row.get(row.len()) {
-                sum_diff += l.abs_diff(up) as u64;
+                sum_diff += (s.abs_diff(up) as u64).pow(2);
             }
-            row.push(l);
-            prev_x = Some(l);
+            row.push(s);
+            prev_x = Some(s);
             x += B;
         }
         prev_row = row;
@@ -243,7 +245,7 @@ pub fn focus_score(w: u32, h: u32, rgba: &[u8]) -> u32 {
     if sum_luma == 0 {
         return 0;
     }
-    (sum_diff.saturating_mul(10_000) / sum_luma) as u32
+    (sum_diff as f64 * blocks as f64 / (sum_luma as f64).powi(2) * 1e6) as u32
 }
 
 /// Degrees clockwise, plus a quarter, half or three quarter turn
@@ -745,7 +747,7 @@ mod real {
 
 #[cfg(test)]
 mod tests {
-    use super::{preview_size, turn, turned};
+    use super::{focus_score, preview_size, turn, turned};
     use image::imageops::{flip_horizontal, rotate180, rotate270, rotate90};
 
     #[test]
@@ -753,6 +755,36 @@ mod tests {
         // the Pixel 3a XL: rear 90 and front 270, both upside down (#265)
         assert_eq!((turned(90, 180), turned(270, 180)), (270, 90));
         assert_eq!((turned(90, 0), turned(0, 450)), (90, 90));
+    }
+
+    #[test]
+    fn a_blurred_edge_scores_less_than_half_of_a_sharp_one() {
+        let bar = |x: i32| if x.rem_euclid(64) < 32 { 40 } else { 200 };
+        let score = |blur: i32, light: i32| {
+            let line = (0..320).flat_map(|x| {
+                let l = ((x - blur..=x + blur).map(bar).sum::<i32>() / (2 * blur + 1) * light / 100) as u8;
+                [l, l, l, 255]
+            });
+            focus_score(320, 240, &line.collect::<Vec<u8>>().repeat(240))
+        };
+        assert!(score(4, 100) < score(0, 100) / 2, "{} of {}", score(4, 100), score(0, 100));
+        assert!(score(0, 50).abs_diff(score(0, 100)) * 50 < score(0, 100), "the light does not count");
+    }
+
+    #[test]
+    fn a_bright_screen_in_the_dark_scores_best_in_focus() {
+        // lines of 2 pixels, too bright for the sensor, on dark grey
+        let score = |blur: i32| {
+            let line = (0..320i32).flat_map(|x| {
+                let lit = (x - blur..=x + blur).filter(|x| x.rem_euclid(20) < 2).count() as f32;
+                let light = (0.05 + 2.0 * lit / (2 * blur + 1) as f32).min(1.0);
+                let l = (light.powf(1.0 / 2.2) * 255.0) as u8;
+                [l, l, l, 255]
+            });
+            focus_score(320, 240, &line.collect::<Vec<u8>>().repeat(240))
+        };
+        let all: Vec<u32> = (0..5).map(score).collect();
+        assert!(all.windows(2).all(|w| w[0] > w[1]), "{all:?}");
     }
 
     #[test]
