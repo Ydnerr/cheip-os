@@ -78,6 +78,8 @@ Back to MIUI: flash a stock MIUI fastboot ROM with Mi Flash.
     rules as the scripts above; it uses `fdtput` from dtc. On a phone with
     another rear sensor it takes the rear camera out (see Status);
     `rolex-camera.start` (`/etc/local.d`) finds that out.
+  - `ov13850.yaml`: black level and colours of the rear camera for
+    libcamera's software ISP (see Status).
   - the `firmware-qcom-adreno-a300` dependency: postmarketOS's package of
     the Adreno a3xx microcode from linux-firmware (`a300_pm4.fw`,
     `a300_pfp.fw` in `/usr/lib/firmware/qcom`), which the Adreno 308 uses.
@@ -173,6 +175,12 @@ and 4224x3136 (7.5, photos). Tested: preview upright, photos, flash, zoom,
 and the front camera next to it. The lens motor too: things a few metres away
 are sharp at 300 to 320 of its 1023 positions, below about 170 it does not
 move.
+
+Its black is 16 at 10 bits (4.1, 4.1 and 3.7 of 255 with the lens covered).
+libcamera does not know this sensor and guessed: in the dark it took 0, so black
+was grey and the white balance left the picture green. `ov13850.yaml` says it, and
+has the colour matrices that Rockchip published for the sensor, with a white that
+is a little cool, as in MIUI. Without them the colours are pale.
 
 The kernel gives no camera at all, the front one neither, until every one of
 the device tree has answered. By Xiaomi's `camera_config.xml` some Redmi 4A

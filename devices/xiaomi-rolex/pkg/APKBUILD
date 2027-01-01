@@ -1,16 +1,16 @@
 # Maintainer: Ydnerr <Ydnerr@users.noreply.github.com>
 pkgname=cheip-device-xiaomi-rolex
 pkgver=0.1.0
-pkgrel=23
+pkgrel=24
 pkgdesc="Cheip OS on the Redmi 4A (rolex): device tree fixes, screen backend, audio, auto-rotate, charger, LEDs, GPU firmware"
 url="https://github.com/cheipstudio-cmyk/cheip-os"
 arch="noarch"
-license="GPL-3.0-or-later"
+license="GPL-3.0-or-later AND Apache-2.0"
 depends="cheip-shell postmarketos-ui-cheip openrc dtc python3 alsa-utils alsa-ucm-conf iio-sensor-proxy iio-sensor-proxy-openrc firmware-qcom-adreno-a300
 	libcamera libcamera-gstreamer libcamera-ipa"
 install="$pkgname.post-install $pkgname.post-upgrade"
 triggers="$pkgname.trigger=/boot:/boot/*:/usr/share/dtbs/*"
-source="rolex-touch-dtb rolex-charger-dtb rolex-leds-dtb rolex-camera-dtb rolex-charger-load rolex-charger.initd rolex-charger.modprobe shell.env rolex-audio.start rolex-camera.start rolex-asound.conf cheip-sleep cheip-gps rolex-charge-led rolex-charge-led.rules rolex-touchkeys rolex-touchkeys.initd"
+source="rolex-touch-dtb rolex-charger-dtb rolex-leds-dtb rolex-camera-dtb rolex-charger-load rolex-charger.initd rolex-charger.modprobe shell.env rolex-audio.start rolex-camera.start ov13850.yaml rolex-asound.conf cheip-sleep cheip-gps rolex-charge-led rolex-charge-led.rules rolex-touchkeys rolex-touchkeys.initd"
 options="!check"
 
 package() {
@@ -24,6 +24,7 @@ package() {
 	install -Dm644 "$srcdir"/shell.env "$pkgdir"/var/lib/cheip/shell.env
 	install -Dm755 "$srcdir"/rolex-audio.start "$pkgdir"/etc/local.d/rolex-audio.start
 	install -Dm755 "$srcdir"/rolex-camera.start "$pkgdir"/etc/local.d/rolex-camera.start
+	install -Dm644 "$srcdir"/ov13850.yaml "$pkgdir"/usr/share/libcamera/ipa/softisp/ov13850.yaml
 	install -Dm644 "$srcdir"/rolex-asound.conf "$pkgdir"/etc/alsa/conf.d/50-rolex.conf
 	install -Dm755 "$srcdir"/cheip-sleep "$pkgdir"/usr/libexec/cheip/cheip-sleep
 	install -Dm755 "$srcdir"/cheip-gps "$pkgdir"/usr/libexec/cheip/cheip-gps
