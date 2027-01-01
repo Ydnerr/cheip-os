@@ -71,7 +71,7 @@ pub struct CamInfo {
     pub max: (u32, u32),
     /// A V4L2 capture node read directly, without libcamera (CHEIP_CAMERA_DEV)
     pub dev: Option<String>,
-    /// The sensor subdevice when it exposes V4L2_CID_FOCUS_ABSOLUTE
+    /// The subdevice with V4L2_CID_FOCUS_ABSOLUTE: the sensor's, or its lens motor's
     pub focus_dev: Option<PathBuf>,
 }
 
@@ -112,7 +112,7 @@ pub fn list() -> Vec<CamInfo> {
             .unwrap_or_default();
         let subdev = Path::new("/dev").join(&name);
         let max = max_size(&subdev).unwrap_or((0, 0));
-        let focus_dev = has_focus(&subdev).then_some(subdev);
+        let focus_dev = has_focus(&subdev).then_some(subdev).or_else(|| lens(&node));
         out.push(CamInfo { id, front: orient == 0, rotation: read_u32(&node.join("rotation")).unwrap_or(0) % 360, model, max, dev: None, focus_dev });
     }
     // Where the pictures of every camera come out turned (#265: the device
@@ -137,6 +137,17 @@ pub fn list() -> Vec<CamInfo> {
         }
     }
     out
+}
+
+/// The focus motor of a sensor when it is a chip of its own: what "lens-focus" points to.
+/// Only where the device's shell.env says so (CHEIP_CAMERA_LENS=1): on some phones libcamera
+/// moves it, and two would fight over it
+fn lens(sensor: &Path) -> Option<PathBuf> {
+    std::env::var_os("CHEIP_CAMERA_LENS")?;
+    let motor = read_u32(&sensor.join("lens-focus"))?;
+    let mut all = std::fs::read_dir("/sys/class/video4linux").ok()?.flatten();
+    let found = all.find(|e| read_u32(&e.path().join("device/of_node/phandle")) == Some(motor))?;
+    Some(Path::new("/dev").join(found.file_name())).filter(|d| has_focus(d))
 }
 
 /// Whether the V4L2 subdevice has an absolute focus control
