@@ -1,0 +1,224 @@
+diff --git a/external/wolfssljni/src/java/com/wolfssl/WolfSSLSession.java b/external/wolfssljni/src/java/com/wolfssl/WolfSSLSession.java
+index a0d38a7..b989c6f 100644
+--- a/external/wolfssljni/src/java/com/wolfssl/WolfSSLSession.java
++++ b/external/wolfssljni/src/java/com/wolfssl/WolfSSLSession.java
+@@ -73,6 +73,11 @@ public class WolfSSLSession {
+     /* is this context active, or has it been freed? */
+     private boolean active = false;
+ 
++    /* threads inside a native read or write. Freed under one of them, the
++     * session took the whole app down: the last one out frees it */
++    private int ioThreads = 0;
++    private boolean closing = false;
++
+     /* return values from naitve socketSelect(), should match
+      * ones in native/com_wolfssl_WolfSSLSession.c */
+     private int WOLFJNI_TIMEOUT = -11;
+@@ -103,6 +108,30 @@ public class WolfSSLSession {
+         return sslPtr;
+     }
+ 
++    private synchronized void beginIO() throws IllegalStateException {
++        if (this.active == false || this.closing == true)
++            throw new IllegalStateException("Object has been freed");
++        this.ioThreads++;
++    }
++
++    private synchronized void endIO() {
++        this.ioThreads--;
++        if (this.closing == true)
++            freeIfUnused();
++        notifyAll();
++    }
++
++    private synchronized void freeIfUnused() {
++        if (this.active == false || this.ioThreads > 0)
++            return;
++
++        /* free native resources */
++        freeSSL(getSessionPtr());
++
++        /* free Java resources */
++        this.active = false;
++    }
++
+     /* used from JNI code */
+     WolfSSLContext getAssociatedContextPtr() {
+         return ctx;
+@@ -627,10 +656,12 @@ public class WolfSSLSession {
+      */
+     public int write(byte[] data, int length) throws IllegalStateException {
+ 
+-        if (this.active == false)
+-            throw new IllegalStateException("Object has been freed");
+-
+-        return write(getSessionPtr(), data, length, 0);
++        beginIO();
++        try {
++            return write(getSessionPtr(), data, length, 0);
++        } finally {
++            endIO();
++        }
+     }
+ 
+     /**
+@@ -672,10 +703,12 @@ public class WolfSSLSession {
+ 
+         int ret;
+ 
+-        if (this.active == false)
+-            throw new IllegalStateException("Object has been freed");
+-
+-        ret = write(getSessionPtr(), data, length, timeout);
++        beginIO();
++        try {
++            ret = write(getSessionPtr(), data, length, timeout);
++        } finally {
++            endIO();
++        }
+ 
+         if (ret == WOLFJNI_TIMEOUT) {
+             throw new SocketTimeoutException("Socket write timeout");
+@@ -720,10 +753,12 @@ public class WolfSSLSession {
+      */
+     public int read(byte[] data, int sz) throws IllegalStateException {
+ 
+-        if (this.active == false)
+-            throw new IllegalStateException("Object has been freed");
+-
+-        return read(getSessionPtr(), data, sz, 0);
++        beginIO();
++        try {
++            return read(getSessionPtr(), data, sz, 0);
++        } finally {
++            endIO();
++        }
+     }
+ 
+     /**
+@@ -767,10 +802,12 @@ public class WolfSSLSession {
+ 
+         int ret;
+ 
+-        if (this.active == false)
+-            throw new IllegalStateException("Object has been freed");
+-
+-        ret = read(getSessionPtr(), data, sz, timeout);
++        beginIO();
++        try {
++            ret = read(getSessionPtr(), data, sz, timeout);
++        } finally {
++            endIO();
++        }
+ 
+         if (ret == WOLFJNI_TIMEOUT) {
+             throw new SocketTimeoutException("Socket read timeout");
+@@ -824,14 +861,24 @@ public class WolfSSLSession {
+     public synchronized void freeSSL()
+         throws IllegalStateException, WolfSSLJNIException {
+ 
+-        if (this.active == false)
+-            return;
+-
+-        /* free native resources */
+-        freeSSL(getSessionPtr());
++        boolean interrupted = false;
++        long end = System.nanoTime() + 1000000000L;
++
++        /* Whoever closes the socket next waits here for the other threads:
++         * its number can belong to another connection a moment later. One
++         * that stays inside all the same frees the session when it is out */
++        this.closing = true;
++        while (this.ioThreads > 0 && end - System.nanoTime() > 0) {
++            try {
++                wait(100);
++            } catch (InterruptedException e) {
++                interrupted = true;
++            }
++        }
++        if (interrupted)
++            Thread.currentThread().interrupt();
+ 
+-        /* free Java resources */
+-        this.active = false;
++        freeIfUnused();
+     }
+ 
+     /**
+@@ -937,7 +984,7 @@ public class WolfSSLSession {
+      * @throws IllegalStateException WolfSSLContext has been freed
+      * @see    WolfSSL#getErrorString(long)
+      */
+-    public int getError(int ret) throws IllegalStateException {
++    public synchronized int getError(int ret) throws IllegalStateException {
+ 
+         if (this.active == false)
+             throw new IllegalStateException("Object has been freed");
+@@ -2637,7 +2684,7 @@ public class WolfSSLSession {
+      *
+      * @return true if close_notify has been received, otherwise false
+      */
+-    public boolean gotCloseNotify() {
++    public synchronized boolean gotCloseNotify() {
+         if (this.active == false)
+             throw new IllegalStateException("Object has been freed");
+ 
+diff --git a/external/wolfssljni/src/java/com/wolfssl/provider/jsse/WolfSSLSocket.java b/external/wolfssljni/src/java/com/wolfssl/provider/jsse/WolfSSLSocket.java
+index aecd248..dca974b 100644
+--- a/external/wolfssljni/src/java/com/wolfssl/provider/jsse/WolfSSLSocket.java
++++ b/external/wolfssljni/src/java/com/wolfssl/provider/jsse/WolfSSLSocket.java
+@@ -1532,7 +1532,25 @@ public class WolfSSLSocket extends SSLSocket {
+ 
+                     synchronized (handshakeLock) {
+                         this.connectionClosed = true;
++                    }
++
++                    /* a thread that waits inside ssl.read() or ssl.write()
++                     * comes out when the socket is shut down */
++                    if (this.autoClose) {
++                        try {
++                            if (this.socket != null) {
++                                this.socket.shutdownInput();
++                                this.socket.shutdownOutput();
++                            } else {
++                                super.shutdownInput();
++                                super.shutdownOutput();
++                            }
++                        } catch (Exception e) {
++                            /* not connected any more, or itself an SSLSocket */
++                        }
++                    }
+ 
++                    synchronized (handshakeLock) {
+                         /* Connection is closed, free native WOLFSSL session
+                          * to release native memory earlier than garbage
+                          * collector might with finalize(). */
+@@ -1847,6 +1865,14 @@ public class WolfSSLSocket extends SSLSocket {
+                         "ssl.read() socket timeout = " + socket.getSoTimeout());
+ 
+                     ret = ssl.read(data, len, socket.getSoTimeout());
++
++                    /* closed by another thread meanwhile: not the end of the
++                     * data, and not an empty read */
++                    synchronized (socket.handshakeLock) {
++                        if (socket.connectionClosed == true) {
++                            throw new SocketException("Socket closed");
++                        }
++                    }
+                     err = ssl.getError(ret);
+ 
+                     WolfSSLDebug.log(getClass(), WolfSSLDebug.INFO,
+@@ -1969,6 +1995,13 @@ public class WolfSSLSocket extends SSLSocket {
+                         socket.getSoTimeout());
+ 
+                     ret = ssl.write(data, len, socket.getSoTimeout());
++
++                    /* closed by another thread meanwhile: nothing was sent */
++                    synchronized (socket.handshakeLock) {
++                        if (ret <= 0 && socket.connectionClosed == true) {
++                            throw new SocketException("Socket closed");
++                        }
++                    }
+                     err = ssl.getError(ret);
+ 
+                     WolfSSLDebug.log(getClass(), WolfSSLDebug.INFO,

@@ -9,7 +9,9 @@ pkgver=0_git20261227075432
 # softfp.patch: 32-bit ARM, float and double across JNI as Android passes them.
 # Without it every size, angle and text position was a random number. Also the
 # signal that ends a wait on a closed socket: musl keeps 34 and the app died
-pkgrel=3
+# close-while-reading.patch: a TLS connection closed while another thread read
+# from it, as OkHttp does, was freed under that thread (Aurora Store)
+pkgrel=4
 _commit="726860e0026668fefd0fa4fed81e1a2f419fe200"
 pkgdesc="A standalone version of Dalvik with Art build in (nexumia-de fork)"
 url="https://github.com/nexumia-de/art_standalone"
@@ -77,6 +79,7 @@ subpackages="
 	"
 source="art_standalone-$_commit.tar.gz::https://github.com/nexumia-de/art_standalone/archive/$_commit.tar.gz
 	softfp.patch
+	close-while-reading.patch
 	"
 # No tests; no -dbg subpackage, it would be most of the repository's size
 options="!check !dbg"
@@ -126,4 +129,5 @@ adbd() {
 sha512sums="
 54753244266be5e17863f0fcd88ed4b9486de6d5ae9480238398f8fd458b1545c9f7eec490931622131cd7f5e682f82b914e2a278333b5844e5515918e13ea89  art_standalone-726860e0026668fefd0fa4fed81e1a2f419fe200.tar.gz
 146d3f2bd0bcf33f85f46970515ce7bd1cf1d04f022e2f72819bee933c1d193529000a2265ec08d323c701f0c0bdc1650d0b03155c8eb642a35b8e36f7a6133f  softfp.patch
+ff8f88ee81a950d84cbb17ae2a148c3c067d13d8581e0829568a3756105f155b0c34558e058cfeee64ca05478955079178778e438c5e0b99282bcbb818101ae0  close-while-reading.patch
 "
