@@ -2530,6 +2530,10 @@ msgstr "Mulai"
 msgid "The clock follows it, summer time included."
 msgstr "Jam mengikutinya, termasuk waktu musim panas."
 
+#: shell/ui/setup.slint:125
+msgid "Choose your city"
+msgstr "Pilih kota Anda"
+
 #: shell/ui/setup.slint:129 shell/ui/setup.slint:198 shell/ui/setup.slint:213
 msgid "Back"
 msgstr "Kembali"
