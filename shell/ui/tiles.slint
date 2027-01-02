@@ -24,8 +24,8 @@ export global Tiles {
     in property <[TileItem]> items;
     in property <int> rows: 0;
     // An app opens and closes the tiles' way: they swing away to the left one
-    // after another, then the app swings in. Off for whatever does not start
-    // from the tiles (the recent apps, a notification) and on the icon home
+    // after another, then the app swings in. Off for what opens from elsewhere
+    // (the recent apps, a notification) until it is open. Nothing on the icon home
     in-out property <bool> turning: false;
     // The share of its width a thing still shows. p 0 to 1 is the whole turn
     // of the page, late 0 to 1 how long this one waits before it goes

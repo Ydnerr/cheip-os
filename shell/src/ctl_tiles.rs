@@ -483,15 +483,13 @@ pub fn opening(ui: &AppWindow) {
 fn open(id: &str, x: f32, y: f32, size: f32) {
     let Some(ui) = ui_handle() else { return };
     let sh = ui.global::<Shell>();
+    // the tiles turn away, the app turns in (tiles.slint)
+    FROM_TILE.set(true);
     match id {
         "tile:battery" => sh.invoke_widget_open("bat".into()),
-        _ => {
-            // the tiles turn away, the app turns in (tiles.slint)
-            FROM_TILE.set(true);
-            sh.invoke_open_app(id.into(), x, y, size);
-            FROM_TILE.set(false);
-        }
+        _ => sh.invoke_open_app(id.into(), x, y, size),
     }
+    FROM_TILE.set(false);
 }
 
 pub fn wire(ui: &AppWindow) {
