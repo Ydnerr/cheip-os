@@ -532,6 +532,7 @@ export component AppWindow inherits Window {
             return;
         }
         if (Shell.screen == ScreenId.switcher) { Shell.screen = ScreenId.home; return; }
+        if (Tiles.back()) { return; }
         if (Shell.searching || Shell.edit-mode) { Shell.searching = false; Shell.edit-mode = false; return; }
         Shell.screen = ScreenId.home;
     }
@@ -612,7 +613,7 @@ export component AppWindow inherits Window {
                         Shell.controls-open = false;
                         // an app's info page over the home goes too
                         // home: every sheet and popup over the home or an app goes too
-                        AppOpts.open = false; Shell.widget-picker = false; Sys.hero-sheet = false; Sys.w-style-sheet = false; Shell.folder-open = false; DetoxG.picking = false; WebG.home-sheet = false; if (Pick.open) { Pick.cancel(); } WebG.menu-open = false; WebG.tabs-open = false; WebG.editing = false; Shell.volume-hud = false;
+                        AppOpts.open = false; Shell.widget-picker = false; Sys.hero-sheet = false; Sys.w-style-sheet = false; Shell.folder-open = false; DetoxG.picking = false; WebG.home-sheet = false; if (Pick.open) { Pick.cancel(); } WebG.menu-open = false; WebG.tabs-open = false; WebG.editing = false; Shell.volume-hud = false; Tiles.to-start();
                         Shell.close-app();
                         Shell.searching = false;
                         Shell.edit-mode = false;
@@ -648,7 +649,7 @@ export component AppWindow inherits Window {
                 tap => {
                     Shell.controls-open = false;
                     // home: every sheet and popup over the home or an app goes too
-                    AppOpts.open = false; Shell.widget-picker = false; Sys.hero-sheet = false; Sys.w-style-sheet = false; Shell.folder-open = false; DetoxG.picking = false; WebG.home-sheet = false; if (Pick.open) { Pick.cancel(); } WebG.menu-open = false; WebG.tabs-open = false; WebG.editing = false; Shell.volume-hud = false;
+                    AppOpts.open = false; Shell.widget-picker = false; Sys.hero-sheet = false; Sys.w-style-sheet = false; Shell.folder-open = false; DetoxG.picking = false; WebG.home-sheet = false; if (Pick.open) { Pick.cancel(); } WebG.menu-open = false; WebG.tabs-open = false; WebG.editing = false; Shell.volume-hud = false; Tiles.to-start();
                     Shell.close-app();
                     Shell.searching = false;
                     Shell.edit-mode = false;
@@ -683,7 +684,7 @@ export component AppWindow inherits Window {
                 tap => {
                     Shell.controls-open = false;
                     // home: every sheet and popup over the home or an app goes too
-                    AppOpts.open = false; Shell.widget-picker = false; Sys.hero-sheet = false; Sys.w-style-sheet = false; Shell.folder-open = false; DetoxG.picking = false; WebG.home-sheet = false; if (Pick.open) { Pick.cancel(); } WebG.menu-open = false; WebG.tabs-open = false; WebG.editing = false; Shell.volume-hud = false;
+                    AppOpts.open = false; Shell.widget-picker = false; Sys.hero-sheet = false; Sys.w-style-sheet = false; Shell.folder-open = false; DetoxG.picking = false; WebG.home-sheet = false; if (Pick.open) { Pick.cancel(); } WebG.menu-open = false; WebG.tabs-open = false; WebG.editing = false; Shell.volume-hud = false; Tiles.to-start();
                     Shell.close-app();
                     Shell.searching = false;
                     Shell.edit-mode = false;

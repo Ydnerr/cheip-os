@@ -931,6 +931,10 @@ pub fn on_key(k: crate::keys::Key) {
             if g.get_app_open() {
                 g.invoke_close_app();
             }
+            if g.get_screen() == ScreenId::Switcher {
+                g.set_screen(ScreenId::Home);
+            }
+            ui.global::<crate::Tiles>().invoke_to_start();
         }
         crate::keys::Key::Wake => {
             if s.screen_off {
