@@ -201,6 +201,7 @@ export component AppWindow inherits Window {
         width: root.width; height: root.height; inset: root.bottom-h; inset-r: root.side-w;
         shown: Shell.screen == ScreenId.home && !Shell.app-open;
         visible: rotwrap.home-seen;
+        out: Tiles.turning ? host.t : 0;
         cache-rendering-hint: root.controls-moving && !host.moving;
     }
     // Detox on: the quiet home takes the home's place (apps still open over it)
@@ -213,7 +214,8 @@ export component AppWindow inherits Window {
     // blend it back, every frame of every app animation
     Rectangle {
         width: root.width; height: root.height;
-        property <float> a: (Shell.app-open || Shell.screen == ScreenId.switcher) ? 0.85 * (1 - root.drag-p) : 0;
+        // (tiles turning away darken by themselves, the wallpaper stays)
+        property <float> a: ((Shell.app-open && !Tiles.turning) || Shell.screen == ScreenId.switcher) ? 0.85 * (1 - root.drag-p) : 0;
         animate a { duration: root.dragging ? 0ms : Theme.slow; easing: Theme.ease; }
         background: Theme.surface.with-alpha(self.a);
         visible: self.a > 0.01 && rotwrap.home-seen;
@@ -250,7 +252,8 @@ export component AppWindow inherits Window {
         // Closing eases in and out (it starts from rest when the back key
         // or the home button closes it), opening decelerates
         // 0.6.48: slower still, on curves without a burst at the start
-        animate t { duration: Shell.app-open ? Theme.app-in : Theme.app-out; easing: Shell.app-open ? Theme.glide : Theme.settle; }
+        // The tiles' way (Tiles.turning): an even pace, the turn has its own
+        animate t { duration: Tiles.turning ? (Shell.app-open ? 520ms : 460ms) * Theme.pace : Shell.app-open ? Theme.app-in : Theme.app-out; easing: Tiles.turning ? linear : Shell.app-open ? Theme.glide : Theme.settle; }
         // Closing gesture: follows the finger 1:1, and on release everything
         // (size and height) glides from where the finger left it: no jump
         property <float> dp: root.drag-p;
@@ -261,16 +264,19 @@ export component AppWindow inherits Window {
         property <length> card-h: root.height * (1 - 0.42 * self.dp);
         property <length> to-x: (root.width - self.card-w) / 2;
         property <length> to-y: (root.height - self.card-h) / 2 - self.lift * 0.35;
-        x: Shell.from-x + (self.to-x - Shell.from-x) * self.t;
-        y: Shell.from-y + (self.to-y - Shell.from-y) * self.t;
-        width: Shell.from-size + (self.card-w - Shell.from-size) * self.t;
+        // turning: the window keeps its place and opens like a door hung on
+        // the left edge of the screen
+        property <float> door: Tiles.turning ? Tiles.app-swing(self.t) : 1;
+        x: Tiles.turning ? self.to-x * self.door : Shell.from-x + (self.to-x - Shell.from-x) * self.t;
+        y: Tiles.turning ? self.to-y : Shell.from-y + (self.to-y - Shell.from-y) * self.t;
+        width: Tiles.turning ? max(1px, self.card-w * self.door) : Shell.from-size + (self.card-w - Shell.from-size) * self.t;
         property <length> from-h: Shell.from-h >= 0px ? Shell.from-h : Shell.from-size;
-        height: self.from-h + (self.card-h - self.from-h) * self.t;
-        border-radius: (Shell.from-widget ? Shell.from-r : Shell.from-h >= 0px ? 20px : Shell.from-size * 0.4) * (1 - self.t) + 32px * min(1, self.dp * 4) * self.t;
+        height: Tiles.turning ? self.card-h : self.from-h + (self.card-h - self.from-h) * self.t;
+        border-radius: Tiles.turning ? 32px * min(1, self.dp * 4) : (Shell.from-widget ? Shell.from-r : Shell.from-h >= 0px ? 20px : Shell.from-size * 0.4) * (1 - self.t) + 32px * min(1, self.dp * 4) * self.t;
         // Under the quick settings a built-in app is skipped or cached like
         // the home. A Wayland app is left as it is: it is one texture, and
         // one that can change every frame (a video) would only refill a cache
-        visible: root.awake && self.t > 0.002 && !(root.under-controls && !Shell.wl-app);
+        visible: root.awake && self.t > (Tiles.turning ? 0.502 : 0.002) && !(root.under-controls && !Shell.wl-app);
         cache-rendering-hint: root.controls-moving && !self.moving && !Shell.wl-app;
         clip: true;
         background: Theme.surface;
@@ -293,10 +299,10 @@ export component AppWindow inherits Window {
             opacity: host.splash-a;
             // born as the icon, in its colour and filling the window; the
             // icon keeps its size while the page's surface opens around it
-            property <float> grown: max(0, min(1, host.t * 1.6));
+            property <float> grown: Tiles.turning ? 1 : max(0, min(1, host.t * 1.6));
             background: Shell.app-has-picture && !Shell.from-widget ? Theme.surface : Theme.surface.mix(Shell.from-widget ? Shell.from-color : Theme.primary-container, self.grown);
             Rectangle {
-                width: min(parent.width, parent.height) * (Shell.from-widget ? 0.36 : 1 - 0.64 * parent.grown); height: self.width;
+                width: (Tiles.turning ? min(host.card-w, host.card-h) : min(parent.width, parent.height)) * (Shell.from-widget ? 0.36 : 1 - 0.64 * parent.grown); height: self.width;
                 border-radius: self.width / 2;
                 background: Shell.app-has-picture ? transparent : Theme.primary-container;
                 clip: true;
@@ -307,13 +313,15 @@ export component AppWindow inherits Window {
         if host.use-shot: Image {
             x: 0; y: 0; width: parent.width; height: parent.height;
             source: Shell.app-shot;
-            image-fit: cover;
+            image-fit: Tiles.turning ? fill : cover;
             vertical-alignment: top;
         }
+        // turned from the light
+        if Tiles.turning && host.door < 0.999: Rectangle { z: 2; background: Theme.scrim.with-alpha(0.5 * (1 - host.door)); }
         // Near the icon the picture turns into the icon itself, so the window
         // is born from it and goes back into it with no jump. Colours with
         // alpha, not an opacity: no layer to blend on each frame
-        property <float> icon-a: host.use-shot && (Shell.from-h < 0px || Shell.from-widget) && !root.dragging ? max(0, min(1, (0.42 - self.t) / 0.3)) : 0;
+        property <float> icon-a: host.use-shot && !Tiles.turning && (Shell.from-h < 0px || Shell.from-widget) && !root.dragging ? max(0, min(1, (0.42 - self.t) / 0.3)) : 0;
         if host.icon-a > 0.01: Rectangle {
             z: 2;
             background: (Shell.from-widget ? Shell.from-color : Shell.app-has-picture ? Theme.surface : Theme.primary-container).with-alpha(host.icon-a);
@@ -322,7 +330,7 @@ export component AppWindow inherits Window {
         }
         // the picture's own status bar stays hidden: the real one is fixed
         if host.use-shot: Rectangle {
-            x: 0; y: 0; width: parent.width; height: 28px * parent.width / root.width;
+            x: 0; y: 0; width: parent.width; height: 28px * (Tiles.turning ? host.card-w : parent.width) / root.width;
             background: Theme.surface;
         }
         // The app itself is built only once the window has grown: building
@@ -331,7 +339,9 @@ export component AppWindow inherits Window {
         // picture or the splash covers the window until then. Kept while
         // it closes (destroying it would cost a frame at the start too)
         property <bool> built: Shell.app-open && !self.moving;
-        changed moving => { if (!self.moving && Shell.app-open) { self.built = true; } }
+        // at rest the two ways look the same: from here it closes as the home
+        // under it wants
+        changed moving => { if (!self.moving && Shell.app-open) { self.built = true; Tiles.turning = Tiles.on && !Theme.lite && !DetoxG.active; } }
         changed t => { if (self.t < 0.002) { self.built = false; } }
         if host.built: Rectangle {
             x: 0; y: 0;
@@ -469,6 +479,8 @@ export component AppWindow inherits Window {
             Shell.from-size = switcher.card-w;
             Shell.from-widget = false;
             Shell.from-h = switcher.card-h - 32px;
+            // the window shrinks into its card, also over the tiles
+            Tiles.turning = false;
             Shell.close-app();
         }
         Shell.screen = ScreenId.switcher;
