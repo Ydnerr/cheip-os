@@ -620,6 +620,7 @@ pub fn apply_lock(ui: &AppWindow, st: &State) {
     s.set_lock_left(l.into());
     s.set_lock_right(r.into());
     s.set_lock_notifs(opt(st, "lockscreen") != "Don't show notifications");
+    s.set_lock_low(pb(st, "lock_low", false));
 }
 
 thread_local! {
@@ -883,6 +884,8 @@ fn build(ui: &AppWindow, st: &State, page: &str) -> (String, Vec<SRow>) {
             radio("lock:0", "Swipe", lock_type(st) == 0),
             radio("lock:1", "PIN", lock_type(st) == 1),
             radio("lock:2", "Pattern", lock_type(st) == 2),
+            h("Clock"),
+            sw("p:lock_low", "At the bottom left", "The whole page goes up with your finger", pb(st, "lock_low", false)),
             h("Shortcuts"),
             val("opt:lock_left", "Left shortcut", &opt(st, "lock_left")),
             val("opt:lock_right", "Right shortcut", &opt(st, "lock_right")),
@@ -1899,6 +1902,9 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
                 }
                 if k == "noanim" {
                     crate::controller::set_reduce_animations(&ui, on);
+                }
+                if k == "lock_low" {
+                    apply_lock(&ui, &s);
                 }
                 if k == "labels" {
                     ui.global::<Style>().set_labels(on);

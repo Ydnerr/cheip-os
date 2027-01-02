@@ -5323,6 +5323,14 @@ msgid "Left shortcut"
 msgstr "Pintasan kiri"
 
 #: shell/src/ctl_settings.rs:888
+msgid "At the bottom left"
+msgstr "Di kiri bawah"
+
+#: shell/src/ctl_settings.rs:888
+msgid "The whole page goes up with your finger"
+msgstr "Seluruh halaman naik mengikuti jari"
+
+#: shell/src/ctl_settings.rs:888
 msgid "Right shortcut"
 msgstr "Pintasan kanan"
 

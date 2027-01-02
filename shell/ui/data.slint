@@ -66,6 +66,7 @@ export global Sys {
     in property <string> hours: "22";
     in property <string> minutes: "51";
     in property <string> date: "Wednesday, November 25";
+    in property <string> date-lines: "Wednesday\nNovember 25";
     in property <int> battery: 78;
     in property <bool> charging: false;
     // Real hardware present? On the phone they stay false until read from sysfs
@@ -224,6 +225,8 @@ export global Sys {
     in property <string> lock-left-glyph;
     in property <string> lock-right-glyph;
     in property <bool> lock-notifs: true;
+    // the clock at the bottom left
+    in property <bool> lock-low;
     // the PIN or pattern typed on the lock screen: true when it is right
     pure callback lock-check(string) -> bool;
     // one icon per app with notifications, for the status bar and lock screen

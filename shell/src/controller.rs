@@ -1284,7 +1284,9 @@ pub fn push_clock(ui: &AppWindow, now: NaiveDateTime) {
     s.set_time(format!("{:02}:{:02}", hour, now.minute()).into());
     s.set_hours(format!("{:02}", hour).into());
     s.set_minutes(format!("{:02}", now.minute()).into());
-    s.set_date(cal::long_label(now.date()).into());
+    let date = cal::long_label(now.date());
+    s.set_date_lines(date.replacen(if date.contains(", ") { ", " } else { " " }, "\n", 1).into());
+    s.set_date(date.into());
     // Settings > Date & time shows the current values
     s.set_dt(model(vec![now.year(), now.month() as i32, now.day() as i32, now.hour() as i32, now.minute() as i32]));
     // The date changed (midnight, or the time was just set): move the calendar to today

@@ -424,34 +424,67 @@ export component LockScreen inherits Rectangle {
     property <length> fs: root.land ? max(56px, min(132px, (root.height - 208px) / 1.83)) : root.song ? max(84px, min(132px, (root.height - 506px) / 1.33)) : 132px;
     property <length> cy: root.land ? 28px + (root.height - 148px - (root.fs * 1.83 + 60px)) / 2 : 62px + (128px - root.fs) / 2;
 
-    Wallpaper { dim: (Style.wp-light ? 0 : 0.18) + 0.4 * root.p; }
+    // Settings > Lock screen: the clock at the bottom left, and a page that
+    // goes up whole with the finger. A tap makes it hop: that is the way
+    property <bool> low: Sys.lock-low;
+    property <bool> hop: false;
+    Timer { interval: 130ms; running: root.hop; triggered => { root.hop = false; } }
+    // where the finger let go: it does not come back down while it leaves
+    property <length> left: 0px;
+    property <bool> here: Shell.screen == ScreenId.lock;
+    changed here => { if (self.here) { root.left = 0px; } }
+    property <length> page-y: !root.low ? 0px : root.left < 0px ? root.left : root.hop ? -30px : root.drag;
+    animate page-y { duration: ta.pressed ? 0ms : 240ms * Theme.pace; easing: Theme.decel; }
+    out property <bool> lifted: root.page-y < 0px && Sys.lock-type == 0;
+    // under the page with a PIN: nothing of the home before it is typed
+    if root.low && Sys.lock-type != 0: Rectangle { background: #000000; }
+
+    Wallpaper { y: root.page-y; height: root.height; dim: (Style.wp-light ? 0 : 0.18) + (root.low ? 0 : 0.4 * root.p); }
 
     ta := TouchArea {
-        clicked => { root.peek = -1; }
+        clicked => { root.hop = root.low && root.peek < 0 && abs(self.mouse-y - self.pressed-y) < 8px; root.peek = -1; }
         pointer-event(ev) => {
             if (ev.kind == PointerEventKind.up && self.pressed-y - self.mouse-y > 100px) {
+                if (Sys.lock-type == 0) { root.left = self.mouse-y - self.pressed-y; }
                 root.unlock();
             }
         }
     }
 
     Rectangle {
-        y: root.drag * 0.6;
-        opacity: max(0, 1 - root.p * 1.3);
+        y: root.low ? root.page-y : root.drag * 0.6;
+        opacity: root.low ? 1 : max(0, 1 - root.p * 1.3);
         visible: !root.asking;
-        animate y { duration: Theme.slow; easing: Theme.ease; }
+        animate y { duration: root.low ? 0ms : Theme.slow; easing: Theme.ease; }
 
+        // the letters down here are white on every picture: wp-ink is for its top
+        if root.low: Rectangle { property <float> a: Style.wp-light ? 0.6 : 0.33; y: root.height - 384px; height: 384px; background: @linear-gradient(0deg, #000000.with-alpha(self.a) 0%, #000000.with-alpha(self.a * 0.7) 50%, #00000000 100%); }
         StatusBar { system: true; y: 0; width: parent.width; show-time: false; notifs: false; fg: Style.wp-ink; }
 
+        // the clock at the bottom left: the time, the day, the date
+        if root.low: Rectangle {
+            x: 26px; y: root.height - 78px - self.height; width: root.lw - 110px; height: 206px;
+            Text { x: -4px; y: 0; height: 92px; text: Sys.time; color: #ffffff; font-family: Theme.light; font-weight: 300; font-size: 88px; vertical-alignment: center; }
+            Text { x: 0; y: 92px; text: Sys.date-lines; color: #ffffff; font-family: Theme.light; font-weight: 300; font-size: 32px; }
+            HorizontalLayout {
+                y: 182px; height: 24px; alignment: start; spacing: 6px;
+                if Weather.temp != "": Icon { d: Weather.glyph != "" ? Weather.glyph : Icons.sun-f; size: 18px; tint: #ffffff; y: 3px; }
+                if Weather.temp != "": Text { text: Weather.temp; color: #ffffff; font-family: Theme.body; font-size: 16px; vertical-alignment: center; }
+                if Weather.temp != "" && Clock.next-alarm != "": Rectangle { width: 6px; }
+                if Clock.next-alarm != "": Icon { d: Icons.alarm-f; size: 16px; tint: #ffffff; y: 4px; }
+                if Clock.next-alarm != "": Text { text: Clock.next-alarm; color: #ffffff; font-family: Theme.body; font-size: 16px; vertical-alignment: center; }
+            }
+        }
+
         // big stacked clock
-        Text {
+        if !root.low: Text {
             x: 0; y: root.cy; width: root.lw; height: root.fs;
             text: Sys.hours;
             color: Style.wp-accent;
             font-family: Theme.display; font-weight: 500; font-size: root.fs;
             horizontal-alignment: center; vertical-alignment: center;
         }
-        Text {
+        if !root.low: Text {
             x: 0; y: root.cy + root.fs * 0.83; width: root.lw; height: root.fs;
             text: Sys.minutes;
             color: Style.wp-accent;
@@ -459,11 +492,11 @@ export component LockScreen inherits Rectangle {
             horizontal-alignment: center; vertical-alignment: center;
         }
         // date, then weather and the next alarm
-        Text {
+        if !root.low: Text {
             x: 0; y: root.cy + root.fs * 1.83 + 6px; width: root.lw;
             text: Sys.date; color: Style.wp-ink; font-family: Theme.body; font-size: 17px; font-weight: 500; horizontal-alignment: center;
         }
-        HorizontalLayout {
+        if !root.low: HorizontalLayout {
             x: 0; width: root.lw;
             y: root.cy + root.fs * 1.83 + 32px; height: 24px; alignment: center; spacing: 6px;
             if Weather.temp != "": Icon { d: Weather.glyph != "" ? Weather.glyph : Icons.sun-f; size: 18px; tint: Style.wp-ink; y: 3px; }
@@ -475,13 +508,13 @@ export component LockScreen inherits Rectangle {
 
         // the media player while music, radio or a podcast is on
         if Audio.active && root.peek < 0: MediaCard {
-            x: root.rx + 16px; y: root.land ? 48px : floor((root.cy + root.fs * 1.83 + (root.song ? 62.5px : 57px)) / 1px) * 1px; width: root.rw - 32px;
+            x: root.rx + 16px; y: root.land || root.low ? 48px : floor((root.cy + root.fs * 1.83 + (root.song ? 62.5px : 57px)) / 1px) * 1px; width: root.rw - 32px;
             // the PIN first when there is one, then the player full screen
             tapped => { Audio.full = Audio.own; root.shortcut(Audio.app, self.absolute-position.x, self.absolute-position.y); }
         }
         // Detox on: the lock screen says so
         if DetoxG.active && !Audio.active: Rectangle {
-            y: root.land ? 60px : 372px; height: 36px; width: dtx.preferred-width + 52px; x: root.rx + (root.rw - self.width) / 2;
+            y: root.land || root.low ? 60px : 372px; height: 36px; width: dtx.preferred-width + 52px; x: root.rx + (root.rw - self.width) / 2;
             border-radius: 18px; background: Style.wp-ink.with-alpha(0.14);
             Icon { x: 14px; d: Icons.moon-f; size: 16px; tint: Style.wp-ink; }
             dtx := Text {
@@ -492,7 +525,7 @@ export component LockScreen inherits Rectangle {
 
         // the notification of the icon tapped: a preview only
         if root.peek >= 0 && root.peek < Sys.notif-apps.length: pv-card := Rectangle {
-            x: root.rx + 16px; y: root.land ? 48px : 358px; width: root.rw - 32px; height: 96px; border-radius: 28px;
+            x: root.rx + 16px; y: root.land || root.low ? 48px : 358px; width: root.rw - 32px; height: 96px; border-radius: 28px;
             background: Theme.container-high.with-alpha(0.96);
             property <NotifItem> it: Sys.notif-latest[root.peek];
             Rectangle {
@@ -510,10 +543,11 @@ export component LockScreen inherits Rectangle {
 
         // one round icon per app with notifications (none in Detox)
         if !DetoxG.active: HorizontalLayout {
-            x: root.rx; width: root.rw;
-            y: root.land ? (root.song ? 190px : 160px) : root.height - 176px; height: 44px; alignment: center; spacing: 12px;
+            x: root.low ? 26px : root.rx; width: root.low ? root.lw - 110px : root.rw;
+            y: root.low ? root.height - 64px : root.land ? (root.song ? 190px : 160px) : root.height - 176px; height: 44px; alignment: root.low ? start : center; spacing: 12px;
             for g[i] in Sys.notif-icons: Rectangle {
-                width: i < 5 ? 44px : 0px; visible: i < 5;
+                property <bool> fits: i < (root.low ? 4 : 5);
+                width: self.fits ? 44px : 0px; visible: self.fits;
                 border-radius: 22px;
                 background: root.peek == i ? Theme.primary : #00000055;
                 animate background { duration: 160ms * Theme.pace; }
@@ -528,14 +562,14 @@ export component LockScreen inherits Rectangle {
         }
 
         // the lock: tap it to unlock (PIN or pattern when set)
-        Rectangle {
+        if !root.low: Rectangle {
             x: root.rx + (root.rw - 56px) / 2; y: root.height - 120px; width: 56px; height: 56px; border-radius: 28px;
             background: lk.pressed ? #ffffff26 : transparent;
             Icon { d: Sys.lock-type == 0 ? Icons.lockopen : Icons.lock; size: 28px; tint: #ffffff; }
             lk := TouchArea { clicked => { root.unlock(); } }
         }
-        Text {
-            x: root.rx; y: parent.height - 44px; width: root.rw;
+        if !root.low || root.hint: Text {
+            x: root.rx; y: root.low ? 152px : parent.height - 44px; width: root.rw;
             text: root.hint ? @tr("Unlock to open it") : @tr("Swipe up to unlock");
             color: Style.wp-ink.with-alpha(0.85); font-family: Theme.body; font-size: 13px;
             horizontal-alignment: center;
@@ -545,12 +579,12 @@ export component LockScreen inherits Rectangle {
     // the two shortcuts, chosen in Settings > Lock screen
     LockKey {
         visible: !root.asking && self.g != "";
-        x: 28px; y: root.height - 108px; id: Sys.lock-left; glyph: Sys.lock-left-glyph;
+        x: root.low ? root.width - 20px - self.width : 28px; y: root.page-y + root.height - (root.low ? 140px : 108px); id: Sys.lock-left; glyph: Sys.lock-left-glyph;
         activated => { root.shortcut(Sys.lock-left, self.absolute-position.x, self.absolute-position.y); }
     }
     LockKey {
         visible: !root.asking && self.g != "";
-        x: root.width - 28px - self.width; y: root.height - 108px; id: Sys.lock-right; glyph: Sys.lock-right-glyph;
+        x: root.width - (root.low ? 20px : 28px) - self.width; y: root.page-y + root.height - (root.low ? 72px : 108px); id: Sys.lock-right; glyph: Sys.lock-right-glyph;
         activated => { root.shortcut(Sys.lock-right, self.absolute-position.x, self.absolute-position.y); }
     }
 

@@ -206,7 +206,7 @@ export component AppWindow inherits Window {
     // Detox on: the quiet home takes the home's place (apps still open over it)
     if DetoxG.active: DetoxHome {
         width: root.width; height: root.height;
-        visible: root.awake && Shell.screen == ScreenId.home && !(Shell.app-open && !root.dragging && host.t > 0.999);
+        visible: root.awake && (Shell.screen == ScreenId.home || lock.lifted) && !(Shell.app-open && !root.dragging && host.t > 0.999);
     }
     // Home dimmed under an app: one translucent rectangle over it. An opacity
     // on the home itself made the GPU draw the whole home into a layer and

@@ -5323,6 +5323,14 @@ msgid "Left shortcut"
 msgstr "Scorciatoia a sinistra"
 
 #: shell/src/ctl_settings.rs:888
+msgid "At the bottom left"
+msgstr "In basso a sinistra"
+
+#: shell/src/ctl_settings.rs:888
+msgid "The whole page goes up with your finger"
+msgstr "Tutta la pagina sale con il dito"
+
+#: shell/src/ctl_settings.rs:888
 msgid "Right shortcut"
 msgstr "Scorciatoia a destra"
 
