@@ -113,8 +113,8 @@ Back to MIUI: flash a stock MIUI fastboot ROM with Mi Flash.
 Works: display, touch (FT5306-class panel), USB network, Wi-Fi, Bluetooth
 (pairing, audio; sending files needs a shell feature, see below),
 speaker and headphones, auto-rotate, charging and battery level,
-flashlight, notification LED, vibration, both cameras, GPU rendering,
-GPS, suspend, the capacitive keys.
+flashlight, notification LED, vibration, both cameras, microphone, GPU
+rendering, GPS, suspend, the capacitive keys.
 
 GPS: it is inside the modem, and works without a SIM and with the cellular
 radio off. `cheip-gps` asks its LOC service directly (QMI over QRTR), gives
@@ -206,6 +206,9 @@ the right channel. The speaker is an AW8738 amplifier fed from HPHR (RX2).
 The card also says it takes 24 bit (S24_LE) and seems to play it, but
 nothing is heard. ALSA picks that for apps that hand over floating point
 samples, so `rolex-asound.conf` sends everything as 16 bit.
+Both microphones record. They are on the second device of the card (`hw:0,1`)
+and silent until the profile switches one on: the package does that with the
+first (Mic1) at boot, and `rolex-asound.conf` lets apps record from there.
 Sound that had stopped once, after a seek or when an app was late, did not
 come back until that app closed the card (`Error queuing playback buffer
 -11` in `dmesg`). The second patch in [`kernel/`](kernel) is the fix of
@@ -284,7 +287,7 @@ Missing:
   would not work; keeping both nodes and only taking gpio64 out of their
   pinctrl states should let the right one probe, but nobody could test it
   yet.
-- Not tested yet: microphone, the other sensors.
+- Not tested yet: the other sensors, the microphone of a headset.
 - **Bluetooth file transfer**: the radio side works (OBEX Object Push,
   both ways, tested with obexd on the porter's builds), but Cheip OS has no
   send or receive in its apps yet; that is a shell change for its own pull

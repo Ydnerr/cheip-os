@@ -18,6 +18,7 @@
     "audio",
     "audio-speaker",
     "headphone-jack",
+    "microphone",
     "rotation",
     "charging",
     "battery",

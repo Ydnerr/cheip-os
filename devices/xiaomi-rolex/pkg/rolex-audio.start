@@ -4,6 +4,7 @@
 # DAIs enabled for MultiMedia1").
 # The speaker is an AW8738 amplifier fed from HPHR; headphones need the
 # Headphones device as well, otherwise only the right channel plays.
+# The microphone draws power only while something records.
 i=0
 while [ $i -lt 15 ]; do
 	grep -q xiaomi-rolex /proc/asound/cards 2>/dev/null && break
@@ -13,6 +14,7 @@ done
 LOG=/var/log/cheip-rolex-audio.txt
 alsaucm -c xiaomi-rolex set _verb HiFi set _enadev Speaker > "$LOG" 2>&1
 alsaucm -c xiaomi-rolex set _verb HiFi set _enadev Headphones >> "$LOG" 2>&1
+alsaucm -c xiaomi-rolex set _verb HiFi set _enadev Mic1 >> "$LOG" 2>&1
 
 # Speaker and headphones follow the jack: headphones in, speaker off
 route() {
