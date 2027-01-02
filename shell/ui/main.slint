@@ -302,7 +302,9 @@ export component AppWindow inherits Window {
             // born as the icon, in its colour and filling the window; the
             // icon keeps its size while the page's surface opens around it
             property <float> grown: host.turning ? 1 : max(0, min(1, host.t * 1.6));
-            background: Shell.app-has-picture && !Shell.from-widget ? Theme.surface : Theme.surface.mix(Shell.from-widget ? Shell.from-color : Theme.primary-container, self.grown);
+            // (with the tiles turning it is the tile itself, as large as the
+            // screen: its colour and its icon, no circle)
+            background: host.turning ? Theme.primary-container : Shell.app-has-picture && !Shell.from-widget ? Theme.surface : Theme.surface.mix(Shell.from-widget ? Shell.from-color : Theme.primary-container, self.grown);
             Rectangle {
                 width: (host.turning ? min(host.card-w, host.card-h) : min(parent.width, parent.height)) * (Shell.from-widget ? 0.36 : 1 - 0.64 * parent.grown); height: self.width;
                 border-radius: self.width / 2;
