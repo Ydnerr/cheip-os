@@ -2328,27 +2328,27 @@ msgstr "Layar utama"
 
 #: shell/ui/settings.slint:1186
 msgid "Icons and widgets"
-msgstr ""
+msgstr "Ikon dan widget"
 
 #: shell/ui/settings.slint:1187
 msgid "Live tiles"
-msgstr ""
+msgstr "Live tiles"
 
 #: shell/ui/settings.slint:1189
 msgid "See-through"
-msgstr ""
+msgstr "Tembus pandang"
 
 #: shell/ui/settings.slint:1192
 msgid "Tile color over the wallpaper"
-msgstr ""
+msgstr "Warna tile di atas wallpaper"
 
 #: shell/ui/settings.slint:1195
 msgid "More tiles"
-msgstr ""
+msgstr "Tile lebih banyak"
 
 #: shell/ui/settings.slint:1195
 msgid "Six small columns instead of four"
-msgstr ""
+msgstr "Enam kolom kecil, bukan empat"
 
 #: shell/ui/settings.slint:1196
 msgid "App names"
@@ -2680,11 +2680,11 @@ msgstr "Semua aplikasi"
 
 #: shell/ui/tiles.slint:714
 msgid "Unpin from Start"
-msgstr ""
+msgstr "Lepas dari Start"
 
 #: shell/ui/tiles.slint:714
 msgid "Pin to Start"
-msgstr ""
+msgstr "Sematkan ke Start"
 
 #: shell/ui/weather.slint:82
 msgid "Humidity"
@@ -5064,7 +5064,7 @@ msgstr "SIM"
 
 #: shell/src/ctl_settings.rs:705
 msgid "Switch the active SIM to this card"
-msgstr ""
+msgstr "Jadikan kartu ini SIM yang aktif"
 
 #: shell/src/ctl_settings.rs:714
 msgid "Carrier"
@@ -5992,7 +5992,7 @@ msgstr "%1 aplikasi dapat diupdate: %2"
 
 #: shell/src/ctl_tiles.rs:287
 msgid "Pinned to Start"
-msgstr ""
+msgstr "Disematkan ke Start"
 
 #: shell/src/ctl_weather.rs:211
 msgid "No connection to the weather service. Showing the last forecast"
@@ -6012,7 +6012,7 @@ msgstr "Yang dibuka salinan bawaannya. %1"
 
 #: shell/src/ctl_wl.rs:1071
 msgid "%1 closed by itself. The reason is in Files > Downloads, %2"
-msgstr ""
+msgstr "%1 tertutup sendiri. Sebabnya ada di File > Download, %2"
 
 #: shell/src/files.rs:64
 msgid "System files can't be changed"
