@@ -531,8 +531,9 @@ export component TilesHome inherits Rectangle {
                 x: root.uw - root.margin - 48px; y: root.margin + Tiles.rows * root.step + 6px;
                 width: 48px; height: 48px; border-radius: 24px;
                 background: la.pressed ? Style.wp-ink.with-alpha(0.24) : transparent;
-                border-width: 2px; border-color: Style.wp-ink.with-alpha(0.7);
-                Icon { d: Icons.fwd; size: 24px; tint: Style.wp-ink; }
+                border-width: 1.5px; border-color: Style.wp-ink;
+                // thin and straight, as the ring around it
+                Path { width: 23px; height: 20px; viewbox-width: 23; viewbox-height: 20; commands: "M0 10H22M13 1L22 10L13 19"; stroke: Style.wp-ink; stroke-width: 1.5px; }
                 la := TouchArea { clicked => { Shell.haptic(); root.need-list(); Tiles.list-open = true; } }
             }
         }
